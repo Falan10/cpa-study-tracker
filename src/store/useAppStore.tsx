@@ -1,0 +1,575 @@
+// アプリケーション状態管理・永続化ストア (localStorage + React Context)
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import type { 
+  AppSettings, 
+  Subject, 
+  Exam, 
+  DayOverride, 
+  CalendarEvent, 
+  StudyLog, 
+  AppDataBackup 
+} from '../types';
+import { formatDateKey } from '../utils/date';
+
+const STORAGE_KEY = 'cpa_study_tracker_data_v1';
+
+// 初期科目マスタ
+export const INITIAL_SUBJECTS: Subject[] = [
+  {
+    id: 'sub_fin_boki',
+    name: '財務会計論（簿記）',
+    shortName: '財会・簿記',
+    color: '#2563EB',
+    targetTotalMinutes: 42000, // 700時間
+    sortOrder: 1,
+    isArchived: false,
+  },
+  {
+    id: 'sub_fin_theory',
+    name: '財務会計論（財務諸表論）',
+    shortName: '財会・諸論',
+    color: '#3B82F6',
+    targetTotalMinutes: 30000, // 500時間
+    sortOrder: 2,
+    isArchived: false,
+  },
+  {
+    id: 'sub_management',
+    name: '管理会計論',
+    shortName: '管理会計',
+    color: '#10B981',
+    targetTotalMinutes: 24000, // 400時間
+    sortOrder: 3,
+    isArchived: false,
+  },
+  {
+    id: 'sub_audit',
+    name: '監査論',
+    shortName: '監査論',
+    color: '#F59E0B',
+    targetTotalMinutes: 18000, // 300時間
+    sortOrder: 4,
+    isArchived: false,
+  },
+  {
+    id: 'sub_company',
+    name: '企業法',
+    shortName: '企業法',
+    color: '#EF4444',
+    targetTotalMinutes: 18000, // 300時間
+    sortOrder: 5,
+    isArchived: false,
+  },
+  {
+    id: 'sub_tax',
+    name: '租税法',
+    shortName: '租税法',
+    color: '#8B5CF6',
+    targetTotalMinutes: 21000, // 350時間
+    sortOrder: 6,
+    isArchived: false,
+  },
+  {
+    id: 'sub_business',
+    name: '経営学',
+    shortName: '経営学',
+    color: '#EC4899',
+    targetTotalMinutes: 15000, // 250時間
+    sortOrder: 7,
+    isArchived: false,
+  },
+];
+
+// 初期試験プリセット
+export const INITIAL_EXAMS: Exam[] = [
+  {
+    id: 'exam_tandou_2027_05',
+    name: '令和9年 第Ⅱ回 短答式試験',
+    examDate: '2027-05-23',
+    targetTotalMinutes: 120000, // 2000時間
+    isPrimary: true,
+  },
+  {
+    id: 'exam_ronbun_2027_08',
+    name: '令和9年 論文式試験',
+    examDate: '2027-08-20',
+    targetTotalMinutes: 168000, // 2800時間
+    isPrimary: false,
+  },
+];
+
+// 初期設定
+export const INITIAL_SETTINGS: AppSettings = {
+  goals: {
+    weekdayTargetMinutes: 180, // 3時間
+    weekendHolidayTargetMinutes: 600, // 10時間
+    weekStartsOn: 1, // 月曜始まり
+    streakRule: {
+      type: 'min_minutes',
+      minMinutes: 30,
+      targetRatio: 0.5,
+    },
+  },
+  timer: {
+    focusMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+    longBreakInterval: 4,
+    autoStartBreak: false,
+    autoStartFocus: false,
+    autoRecordOnFocusComplete: true,
+    soundEnabled: true,
+    soundId: 'chime_soft',
+    soundVolume: 0.8,
+    vibrationEnabled: true,
+    notificationEnabled: true,
+  },
+};
+
+// 初期サンプルログ
+function getInitialSampleLogs(): StudyLog[] {
+  const logs: StudyLog[] = [];
+  const today = new Date();
+  
+  const sampleData = [
+    { daysAgo: 6, sub: 'sub_fin_boki', min: 150, memo: '個別論点トレーニング' },
+    { daysAgo: 5, sub: 'sub_management', min: 180, memo: '原価計算基準・標準原価計算' },
+    { daysAgo: 4, sub: 'sub_fin_theory', min: 210, memo: '企業会計原則・概念フレームワーク' },
+    { daysAgo: 3, sub: 'sub_company', min: 240, memo: '設立・株式・機関' },
+    { daysAgo: 2, sub: 'sub_audit', min: 180, memo: '監査基準・リスクアプローチ' },
+    { daysAgo: 1, sub: 'sub_fin_boki', min: 270, memo: '連結会計・税効果会計' },
+    { daysAgo: 0, sub: 'sub_management', min: 60, memo: '直接原価計算' },
+  ];
+
+  sampleData.forEach((item, index) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - item.daysAgo);
+    const dateStr = formatDateKey(d);
+    logs.push({
+      id: `sample_log_${index + 1}`,
+      date: dateStr,
+      subjectId: item.sub,
+      durationMinutes: item.min,
+      source: 'pomodoro',
+      pomodoroCycles: Math.ceil(item.min / 25),
+      memo: item.memo,
+      createdAt: `${dateStr}T10:00:00+09:00`,
+    });
+  });
+
+  return logs;
+}
+
+// 初期サンプル予定
+function getInitialSampleEvents(): CalendarEvent[] {
+  const today = new Date();
+  const nextSat = new Date(today);
+  nextSat.setDate(today.getDate() + ((6 - today.getDay() + 7) % 7 || 7));
+  const satStr = formatDateKey(nextSat);
+
+  return [
+    {
+      id: 'sample_evt_1',
+      date: satStr,
+      title: '第1回 短答式模試',
+      category: 'exam_prep',
+      memo: '会場受験 9:00〜17:00',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ];
+}
+
+interface AppStoreContextType {
+  settings: AppSettings;
+  subjects: Subject[];
+  exams: Exam[];
+  dayOverrides: Record<string, DayOverride>;
+  events: CalendarEvent[];
+  studyLogs: StudyLog[];
+  
+  updateSettings: (newSettings: Partial<AppSettings> | ((prev: AppSettings) => AppSettings)) => void;
+  addSubject: (subject: Omit<Subject, 'id'>) => Subject;
+  updateSubject: (id: string, updates: Partial<Subject>) => void;
+  deleteSubject: (id: string) => void;
+  addExam: (exam: Omit<Exam, 'id'>) => Exam;
+  updateExam: (id: string, updates: Partial<Exam>) => void;
+  deleteExam: (id: string) => void;
+  setPrimaryExam: (id: string) => void;
+  setDayOverride: (date: string, override: Partial<DayOverride> | null) => void;
+  addEvent: (event: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>) => CalendarEvent;
+  updateEvent: (id: string, updates: Partial<CalendarEvent>) => void;
+  deleteEvent: (id: string) => void;
+  addStudyLog: (log: Omit<StudyLog, 'id' | 'createdAt'>) => StudyLog;
+  updateStudyLog: (id: string, updates: Partial<StudyLog>) => void;
+  deleteStudyLog: (id: string) => void;
+  exportBackupData: () => AppDataBackup;
+  importBackupData: (data: AppDataBackup, mode: 'overwrite' | 'merge') => { success: boolean; message: string };
+  resetAllData: () => void;
+}
+
+const AppStoreContext = createContext<AppStoreContextType | null>(null);
+
+export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed: AppDataBackup = JSON.parse(stored);
+        if (parsed.settings) return parsed.settings;
+      }
+    } catch (e) {
+      console.warn('設定読み込みエラー:', e);
+    }
+    return INITIAL_SETTINGS;
+  });
+
+  const [subjects, setSubjects] = useState<Subject[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed: AppDataBackup = JSON.parse(stored);
+        if (parsed.subjects && parsed.subjects.length > 0) return parsed.subjects;
+      }
+    } catch (e) {
+      console.warn('科目読み込みエラー:', e);
+    }
+    return INITIAL_SUBJECTS;
+  });
+
+  const [exams, setExams] = useState<Exam[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed: AppDataBackup = JSON.parse(stored);
+        if (parsed.exams && parsed.exams.length > 0) return parsed.exams;
+      }
+    } catch (e) {
+      console.warn('試験日読み込みエラー:', e);
+    }
+    return INITIAL_EXAMS;
+  });
+
+  const [dayOverrides, setDayOverrides] = useState<Record<string, DayOverride>>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed: AppDataBackup = JSON.parse(stored);
+        if (parsed.dayOverrides) return parsed.dayOverrides;
+      }
+    } catch (e) {
+      console.warn('日別オーバーライド読み込みエラー:', e);
+    }
+    return {};
+  });
+
+  const [events, setEvents] = useState<CalendarEvent[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed: AppDataBackup = JSON.parse(stored);
+        if (parsed.events) return parsed.events;
+      }
+    } catch (e) {
+      console.warn('予定読み込みエラー:', e);
+    }
+    return getInitialSampleEvents();
+  });
+
+  const [studyLogs, setStudyLogs] = useState<StudyLog[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed: AppDataBackup = JSON.parse(stored);
+        if (parsed.studyLogs) return parsed.studyLogs;
+      }
+    } catch (e) {
+      console.warn('学習ログ読み込みエラー:', e);
+    }
+    return getInitialSampleLogs();
+  });
+
+  // 永続化保存
+  useEffect(() => {
+    const backup: AppDataBackup = {
+      schemaVersion: '1.0.0',
+      exportedAt: new Date().toISOString(),
+      appName: 'cpa-study-tracker',
+      settings,
+      subjects,
+      exams,
+      dayOverrides,
+      events,
+      studyLogs,
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
+    } catch (e) {
+      console.error('localStorage保存失敗:', e);
+    }
+  }, [settings, subjects, exams, dayOverrides, events, studyLogs]);
+
+  // 設定更新
+  const updateSettings = (updater: Partial<AppSettings> | ((prev: AppSettings) => AppSettings)) => {
+    setSettings(prev => {
+      if (typeof updater === 'function') {
+        return updater(prev);
+      }
+      return { ...prev, ...updater };
+    });
+  };
+
+  // 科目操作
+  const addSubject = (subjectData: Omit<Subject, 'id'>): Subject => {
+    const newSubject: Subject = {
+      ...subjectData,
+      id: `sub_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    };
+    setSubjects(prev => [...prev, newSubject]);
+    return newSubject;
+  };
+
+  const updateSubject = (id: string, updates: Partial<Subject>) => {
+    setSubjects(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s));
+  };
+
+  const deleteSubject = (id: string) => {
+    setSubjects(prev => prev.filter(s => s.id !== id));
+  };
+
+  // 試験日操作
+  const addExam = (examData: Omit<Exam, 'id'>): Exam => {
+    const newExam: Exam = {
+      ...examData,
+      id: `exam_${Date.now()}`,
+    };
+    setExams(prev => {
+      if (newExam.isPrimary) {
+        return prev.map(e => ({ ...e, isPrimary: false })).concat(newExam);
+      }
+      return [...prev, newExam];
+    });
+    return newExam;
+  };
+
+  const updateExam = (id: string, updates: Partial<Exam>) => {
+    setExams(prev => {
+      return prev.map(e => {
+        if (e.id === id) {
+          return { ...e, ...updates };
+        }
+        if (updates.isPrimary) {
+          return { ...e, isPrimary: false };
+        }
+        return e;
+      });
+    });
+  };
+
+  const deleteExam = (id: string) => {
+    setExams(prev => {
+      const filtered = prev.filter(e => e.id !== id);
+      if (filtered.length > 0 && !filtered.some(e => e.isPrimary)) {
+        filtered[0].isPrimary = true;
+      }
+      return filtered;
+    });
+  };
+
+  const setPrimaryExam = (id: string) => {
+    setExams(prev => prev.map(e => ({ ...e, isPrimary: e.id === id })));
+  };
+
+  // 日別オーバーライド
+  const setDayOverride = (date: string, override: Partial<DayOverride> | null) => {
+    setDayOverrides(prev => {
+      const copy = { ...prev };
+      if (!override || (override.isHolidayOverride === undefined && override.customTargetMinutes === undefined && !override.note)) {
+        delete copy[date];
+      } else {
+        copy[date] = {
+          ...(copy[date] || {}),
+          ...override,
+          date,
+        };
+      }
+      return copy;
+    });
+  };
+
+  // 予定操作
+  const addEvent = (eventData: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>): CalendarEvent => {
+    const now = new Date().toISOString();
+    const newEvent: CalendarEvent = {
+      ...eventData,
+      id: `evt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setEvents(prev => [...prev, newEvent]);
+    return newEvent;
+  };
+
+  const updateEvent = (id: string, updates: Partial<CalendarEvent>) => {
+    const now = new Date().toISOString();
+    setEvents(prev => prev.map(e => e.id === id ? { ...e, ...updates, updatedAt: now } : e));
+  };
+
+  const deleteEvent = (id: string) => {
+    setEvents(prev => prev.filter(e => e.id !== id));
+  };
+
+  // 学習ログ操作
+  const addStudyLog = (logData: Omit<StudyLog, 'id' | 'createdAt'>): StudyLog => {
+    const newLog: StudyLog = {
+      ...logData,
+      id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    setStudyLogs(prev => [newLog, ...prev]);
+    return newLog;
+  };
+
+  const updateStudyLog = (id: string, updates: Partial<StudyLog>) => {
+    setStudyLogs(prev => prev.map(l => l.id === id ? { ...l, ...updates } : l));
+  };
+
+  const deleteStudyLog = (id: string) => {
+    setStudyLogs(prev => prev.filter(l => l.id !== id));
+  };
+
+  // エクスポート
+  const exportBackupData = (): AppDataBackup => {
+    return {
+      schemaVersion: '1.0.0',
+      exportedAt: new Date().toISOString(),
+      appName: 'cpa-study-tracker',
+      settings,
+      subjects,
+      exams,
+      dayOverrides,
+      events,
+      studyLogs,
+    };
+  };
+
+  // インポート
+  const importBackupData = (data: AppDataBackup, mode: 'overwrite' | 'merge') => {
+    try {
+      if (!data || data.schemaVersion !== '1.0.0') {
+        return { success: false, message: '対応していないスキーマバージョンまたは無効なデータ形式です。' };
+      }
+
+      if (mode === 'overwrite') {
+        if (data.settings) setSettings(data.settings);
+        if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+        if (Array.isArray(data.exams)) setExams(data.exams);
+        if (data.dayOverrides) setDayOverrides(data.dayOverrides);
+        if (Array.isArray(data.events)) setEvents(data.events);
+        if (Array.isArray(data.studyLogs)) setStudyLogs(data.studyLogs);
+        return { success: true, message: '全データを上書きインポートしました。' };
+      } else {
+        if (data.settings) {
+          setSettings(prev => ({
+            ...prev,
+            ...data.settings,
+            goals: { ...prev.goals, ...(data.settings.goals || {}) },
+            timer: { ...prev.timer, ...(data.settings.timer || {}) },
+          }));
+        }
+
+        if (Array.isArray(data.subjects)) {
+          setSubjects(prev => {
+            const map = new Map(prev.map(s => [s.id, s]));
+            data.subjects.forEach(s => map.set(s.id, s));
+            return Array.from(map.values());
+          });
+        }
+
+        if (Array.isArray(data.exams)) {
+          setExams(prev => {
+            const map = new Map(prev.map(e => [e.id, e]));
+            data.exams.forEach(e => map.set(e.id, e));
+            return Array.from(map.values());
+          });
+        }
+
+        if (data.dayOverrides) {
+          setDayOverrides(prev => ({ ...prev, ...data.dayOverrides }));
+        }
+
+        if (Array.isArray(data.events)) {
+          setEvents(prev => {
+            const map = new Map(prev.map(e => [e.id, e]));
+            data.events.forEach(e => map.set(e.id, e));
+            return Array.from(map.values());
+          });
+        }
+
+        if (Array.isArray(data.studyLogs)) {
+          setStudyLogs(prev => {
+            const map = new Map(prev.map(l => [l.id, l]));
+            data.studyLogs.forEach(l => map.set(l.id, l));
+            return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          });
+        }
+
+        return { success: true, message: 'データをマージインポートしました。' };
+      }
+    } catch (err) {
+      console.error('インポートエラー:', err);
+      return { success: false, message: 'インポート処理中にエラーが発生しました。' };
+    }
+  };
+
+  const resetAllData = () => {
+    setSettings(INITIAL_SETTINGS);
+    setSubjects(INITIAL_SUBJECTS);
+    setExams(INITIAL_EXAMS);
+    setDayOverrides({});
+    setEvents([]);
+    setStudyLogs([]);
+    localStorage.removeItem(STORAGE_KEY);
+  };
+
+  return (
+    <AppStoreContext.Provider
+      value={{
+        settings,
+        subjects,
+        exams,
+        dayOverrides,
+        events,
+        studyLogs,
+        updateSettings,
+        addSubject,
+        updateSubject,
+        deleteSubject,
+        addExam,
+        updateExam,
+        deleteExam,
+        setPrimaryExam,
+        setDayOverride,
+        addEvent,
+        updateEvent,
+        deleteEvent,
+        addStudyLog,
+        updateStudyLog,
+        deleteStudyLog,
+        exportBackupData,
+        importBackupData,
+        resetAllData,
+      }}
+    >
+      {children}
+    </AppStoreContext.Provider>
+  );
+};
+
+export const useAppStore = () => {
+  const context = useContext(AppStoreContext);
+  if (!context) {
+    throw new Error('useAppStore must be used within an AppStoreProvider');
+  }
+  return context;
+};

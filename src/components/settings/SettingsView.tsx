@@ -1,0 +1,894 @@
+// 設定・データ管理画面コンポーネント (目標設定、科目マスタCRUD、試験日管理、JSONエクスポート/インポート/初期化)
+import React, { useState, useRef } from 'react';
+import { useAppStore } from '../../store/useAppStore';
+import type { Subject, Exam, AppDataBackup } from '../../types';
+import { formatMinutesJapanese, formatMinutesHours, formatDateKey } from '../../utils/date';
+import { 
+  Settings as SettingsIcon, 
+  BookOpen, 
+  Target, 
+  Download, 
+  Upload, 
+  Plus, 
+  Edit3, 
+  Trash2, 
+  Archive, 
+  Check, 
+  AlertTriangle,
+  FileCheck,
+  Calendar
+} from 'lucide-react';
+
+const COLOR_PRESETS = [
+  '#2563EB', '#3B82F6', '#0284C7', '#0D9488', '#10B981', 
+  '#16A34A', '#84CC16', '#EAB308', '#F59E0B', '#EA580C', 
+  '#EF4444', '#E11D48', '#EC4899', '#D946EF', '#8B5CF6', 
+  '#6366F1', '#475569'
+];
+
+export const SettingsView: React.FC = () => {
+  const {
+    settings,
+    updateSettings,
+    subjects,
+    addSubject,
+    updateSubject,
+    deleteSubject,
+    exams,
+    addExam,
+    updateExam,
+    deleteExam,
+    setPrimaryExam,
+    exportBackupData,
+    importBackupData,
+    resetAllData,
+  } = useAppStore();
+
+  const [activeTab, setActiveTab] = useState<'goals' | 'subjects' | 'exams' | 'backup'>('goals');
+  const [saveToast, setSaveToast] = useState('');
+
+  const showToast = (msg: string) => {
+    setSaveToast(msg);
+    setTimeout(() => setSaveToast(''), 3000);
+  };
+
+  // 1. 科目追加・編集ステート
+  const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
+  const [subName, setSubName] = useState('');
+  const [subShortName, setSubShortName] = useState('');
+  const [subColor, setSubColor] = useState('#2563EB');
+  const [subTargetHours, setSubTargetHours] = useState(300);
+
+  const handleOpenSubjectModal = (s?: Subject) => {
+    if (s) {
+      setEditingSubject(s);
+      setSubName(s.name);
+      setSubShortName(s.shortName);
+      setSubColor(s.color);
+      setSubTargetHours(Math.round(s.targetTotalMinutes / 60));
+    } else {
+      setEditingSubject(null);
+      setSubName('');
+      setSubShortName('');
+      setSubColor('#2563EB');
+      setSubTargetHours(300);
+    }
+  };
+
+  const handleSaveSubject = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subName.trim()) return;
+
+    if (editingSubject) {
+      updateSubject(editingSubject.id, {
+        name: subName.trim(),
+        shortName: subShortName.trim() || subName.trim().slice(0, 4),
+        color: subColor,
+        targetTotalMinutes: subTargetHours * 60,
+      });
+      showToast('科目を更新しました');
+    } else {
+      addSubject({
+        name: subName.trim(),
+        shortName: subShortName.trim() || subName.trim().slice(0, 4),
+        color: subColor,
+        targetTotalMinutes: subTargetHours * 60,
+        sortOrder: subjects.length + 1,
+        isArchived: false,
+      });
+      showToast('新しい科目を追加しました');
+    }
+    setEditingSubject(null);
+  };
+
+  // 2. 試験日追加・編集ステート
+  const [editingExam, setEditingExam] = useState<Exam | null>(null);
+  const [examName, setExamName] = useState('');
+  const [examDate, setExamDate] = useState('');
+  const [examTargetHours, setExamTargetHours] = useState(2000);
+  const [examIsPrimary, setExamIsPrimary] = useState(false);
+
+  const handleOpenExamModal = (e?: Exam) => {
+    if (e) {
+      setEditingExam(e);
+      setExamName(e.name);
+      setExamDate(e.examDate);
+      setExamTargetHours(Math.round(e.targetTotalMinutes / 60));
+      setExamIsPrimary(e.isPrimary);
+    } else {
+      setEditingExam(null);
+      setExamName('');
+      setExamDate(formatDateKey(new Date()));
+      setExamTargetHours(2000);
+      setExamIsPrimary(exams.length === 0);
+    }
+  };
+
+  const handleSaveExam = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!examName.trim() || !examDate) return;
+
+    if (editingExam) {
+      updateExam(editingExam.id, {
+        name: examName.trim(),
+        examDate,
+        targetTotalMinutes: examTargetHours * 60,
+        isPrimary: examIsPrimary,
+      });
+      showToast('試験日を更新しました');
+    } else {
+      addExam({
+        name: examName.trim(),
+        examDate,
+        targetTotalMinutes: examTargetHours * 60,
+        isPrimary: examIsPrimary,
+      });
+      showToast('試験日を追加しました');
+    }
+    setEditingExam(null);
+  };
+
+  // 3. エクスポート処理
+  const handleExport = () => {
+    const data = exportBackupData();
+    const jsonStr = JSON.stringify(data, null, 2);
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateStr = formatDateKey(new Date()).replace(/-/g, '');
+    a.href = url;
+    a.download = `cpa-study-backup-${dateStr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('JSONバックアップをダウンロードしました');
+  };
+
+  // 4. インポート処理（プレビュー機能付き）
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importPreviewData, setImportPreviewData] = useState<AppDataBackup | null>(null);
+  const [importMode, setImportMode] = useState<'overwrite' | 'merge'>('overwrite');
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = event => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (parsed.schemaVersion !== '1.0.0') {
+          alert('対応していないスキーマバージョンまたはデータ形式です。');
+          return;
+        }
+        setImportPreviewData(parsed);
+      } catch (err) {
+        alert('JSONファイルの読み込みに失敗しました。正しいJSONファイルか確認してください。');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleConfirmImport = () => {
+    if (!importPreviewData) return;
+    const res = importBackupData(importPreviewData, importMode);
+    if (res.success) {
+      showToast(res.message);
+      setImportPreviewData(null);
+    } else {
+      alert(res.message);
+    }
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      {saveToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 animate-bounce">
+          <Check className="w-4 h-4 text-emerald-400" />
+          {saveToast}
+        </div>
+      )}
+
+      {importPreviewData && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center gap-3 text-blue-600">
+              <FileCheck className="w-6 h-6" />
+              <h3 className="text-lg font-bold">バックアップデータの復元</h3>
+            </div>
+
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
+              <p><strong>エクスポート日時:</strong> {importPreviewData.exportedAt}</p>
+              <p><strong>科目マスタ件数:</strong> {importPreviewData.subjects?.length || 0} 件</p>
+              <p><strong>学習ログ件数:</strong> {importPreviewData.studyLogs?.length || 0} 件</p>
+              <p><strong>予定件数:</strong> {importPreviewData.events?.length || 0} 件</p>
+              <p><strong>試験日設定件数:</strong> {importPreviewData.exams?.length || 0} 件</p>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-slate-700 block">反映モードを選択:</span>
+              <label className="flex items-center gap-2 text-sm text-slate-700 p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="radio"
+                  name="importMode"
+                  checked={importMode === 'overwrite'}
+                  onChange={() => setImportMode('overwrite')}
+                  className="text-blue-600"
+                />
+                <div>
+                  <strong className="block">全上書き（Overwrite）</strong>
+                  <span className="text-xs text-slate-500">現在のデータを破棄し、バックアップファイルの内容で完全に置き換えます。</span>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-2 text-sm text-slate-700 p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="radio"
+                  name="importMode"
+                  checked={importMode === 'merge'}
+                  onChange={() => setImportMode('merge')}
+                  className="text-blue-600"
+                />
+                <div>
+                  <strong className="block">マージ（Merge）</strong>
+                  <span className="text-xs text-slate-500">現在のデータを維持したまま、重複しないレコードを追加・更新します。</span>
+                </div>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                onClick={() => setImportPreviewData(null)}
+                className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition"
+              >
+                キャンセル
+              </button>
+              <button
+                onClick={handleConfirmImport}
+                className="px-5 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-sm transition"
+              >
+                インポートを実行
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <SettingsIcon className="w-6 h-6 text-blue-600" />
+          <h2 className="text-xl sm:text-2xl font-black text-slate-800">
+            設定・データ管理
+          </h2>
+        </div>
+      </div>
+
+      <div className="flex border-b border-slate-200 bg-white rounded-xl p-1 shadow-sm text-xs sm:text-sm font-semibold">
+        <button
+          onClick={() => setActiveTab('goals')}
+          className={`flex-1 py-2.5 text-center rounded-lg transition ${
+            activeTab === 'goals' ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          目標・ストリーク
+        </button>
+        <button
+          onClick={() => setActiveTab('subjects')}
+          className={`flex-1 py-2.5 text-center rounded-lg transition ${
+            activeTab === 'subjects' ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          科目マスタ
+        </button>
+        <button
+          onClick={() => setActiveTab('exams')}
+          className={`flex-1 py-2.5 text-center rounded-lg transition ${
+            activeTab === 'exams' ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          試験日設定
+        </button>
+        <button
+          onClick={() => setActiveTab('backup')}
+          className={`flex-1 py-2.5 text-center rounded-lg transition ${
+            activeTab === 'backup' ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          バックアップ・復元
+        </button>
+      </div>
+
+      {activeTab === 'goals' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-6">
+          <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+            <Target className="w-5 h-5 text-blue-600" />
+            1日の学習目標時間・カレンダー設定
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+                平日目標時間（分）
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="15"
+                  value={settings.goals.weekdayTargetMinutes}
+                  onChange={e => updateSettings(prev => ({
+                    ...prev,
+                    goals: { ...prev.goals, weekdayTargetMinutes: Math.max(0, parseInt(e.target.value) || 0) }
+                  }))}
+                  className="w-full text-base font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                />
+                <span className="text-sm text-slate-600 whitespace-nowrap">
+                  = {formatMinutesJapanese(settings.goals.weekdayTargetMinutes)}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">月曜〜金曜（祝日除く）に適用されます</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+                休日・祝日目標時間（分）
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="15"
+                  value={settings.goals.weekendHolidayTargetMinutes}
+                  onChange={e => updateSettings(prev => ({
+                    ...prev,
+                    goals: { ...prev.goals, weekendHolidayTargetMinutes: Math.max(0, parseInt(e.target.value) || 0) }
+                  }))}
+                  className="w-full text-base font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                />
+                <span className="text-sm text-slate-600 whitespace-nowrap">
+                  = {formatMinutesJapanese(settings.goals.weekendHolidayTargetMinutes)}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">土曜・日曜・日本の祝日に自動適用されます</p>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100">
+            <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+              週の始まりの曜日
+            </label>
+            <div className="flex items-center gap-4">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="radio"
+                  name="weekStartsOn"
+                  checked={settings.goals.weekStartsOn === 1}
+                  onChange={() => updateSettings(prev => ({
+                    ...prev,
+                    goals: { ...prev.goals, weekStartsOn: 1 }
+                  }))}
+                  className="text-blue-600"
+                />
+                月曜日始まり（推奨）
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="radio"
+                  name="weekStartsOn"
+                  checked={settings.goals.weekStartsOn === 0}
+                  onChange={() => updateSettings(prev => ({
+                    ...prev,
+                    goals: { ...prev.goals, weekStartsOn: 0 }
+                  }))}
+                  className="text-blue-600"
+                />
+                日曜日始まり
+              </label>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <h4 className="text-sm font-bold text-slate-800">
+              連続学習日数（ストリーク）の達成条件
+            </h4>
+
+            <div className="space-y-3">
+              <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="radio"
+                  name="streak_type"
+                  checked={settings.goals.streakRule.type === 'min_minutes'}
+                  onChange={() => updateSettings(prev => ({
+                    ...prev,
+                    goals: {
+                      ...prev.goals,
+                      streakRule: { ...prev.goals.streakRule, type: 'min_minutes' }
+                    }
+                  }))}
+                  className="text-blue-600 mt-1"
+                />
+                <div className="text-sm flex-1 space-y-1">
+                  <span className="font-semibold text-slate-800">パターンA：1日の学習時間が一定分以上で達成</span>
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-xs text-slate-500">基準分:</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="480"
+                      value={settings.goals.streakRule.minMinutes}
+                      onChange={e => updateSettings(prev => ({
+                        ...prev,
+                        goals: {
+                          ...prev.goals,
+                          streakRule: {
+                            ...prev.goals.streakRule,
+                            minMinutes: Math.max(1, parseInt(e.target.value) || 30)
+                          }
+                        }
+                      }))}
+                      className="w-24 text-xs font-bold border border-slate-300 rounded px-2 py-1 bg-white"
+                    />
+                    <span className="text-xs text-slate-600">分以上（例: 30分）</span>
+                  </div>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="radio"
+                  name="streak_type"
+                  checked={settings.goals.streakRule.type === 'target_ratio'}
+                  onChange={() => updateSettings(prev => ({
+                    ...prev,
+                    goals: {
+                      ...prev.goals,
+                      streakRule: { ...prev.goals.streakRule, type: 'target_ratio' }
+                    }
+                  }))}
+                  className="text-blue-600 mt-1"
+                />
+                <div className="text-sm flex-1 space-y-1">
+                  <span className="font-semibold text-slate-800">パターンB：その日の目標時間に対する達成率で判定</span>
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-xs text-slate-500">目標の:</span>
+                    <input
+                      type="number"
+                      min="10"
+                      max="100"
+                      step="5"
+                      value={Math.round(settings.goals.streakRule.targetRatio * 100)}
+                      onChange={e => updateSettings(prev => ({
+                        ...prev,
+                        goals: {
+                          ...prev.goals,
+                          streakRule: {
+                            ...prev.goals.streakRule,
+                            targetRatio: Math.max(0.1, (parseInt(e.target.value) || 50) / 100)
+                          }
+                        }
+                      }))}
+                      className="w-24 text-xs font-bold border border-slate-300 rounded px-2 py-1 bg-white"
+                    />
+                    <span className="text-xs text-slate-600">% 以上達成（例: 50%）</span>
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'subjects' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-blue-600" />
+                公認会計士試験 科目マスタ
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                科目の名称、短縮名、テーマカラー、目標総学習時間をカスタマイズできます。
+              </p>
+            </div>
+            <button
+              onClick={() => handleOpenSubjectModal()}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" />
+              科目を追加
+            </button>
+          </div>
+
+          {(editingSubject !== null || subName !== '') && (
+            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+              <form onSubmit={handleSaveSubject} className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+                <h4 className="text-base font-bold text-slate-800">
+                  {editingSubject ? '科目を編集' : '新しい科目を追加'}
+                </h4>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">科目名（正式名称）</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="例: 財務会計論（簿記）"
+                    value={subName}
+                    onChange={e => setSubName(e.target.value)}
+                    className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">短縮表示名（グラフ用）</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="例: 財会・簿記"
+                    value={subShortName}
+                    onChange={e => setSubShortName(e.target.value)}
+                    className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">テーマカラー</label>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {COLOR_PRESETS.map(c => (
+                      <button
+                        type="button"
+                        key={c}
+                        onClick={() => setSubColor(c)}
+                        className={`w-6 h-6 rounded-full transition transform hover:scale-110 ${subColor === c ? 'ring-2 ring-slate-800 ring-offset-2' : ''}`}
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                  <input
+                    type="color"
+                    value={subColor}
+                    onChange={e => setSubColor(e.target.value)}
+                    className="w-full h-8 cursor-pointer rounded border border-slate-200 p-0.5"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">科目別目標総時間（時間単位）</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      value={subTargetHours}
+                      onChange={e => setSubTargetHours(Math.max(0, parseInt(e.target.value) || 0))}
+                      className="w-full text-sm font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                    />
+                    <span className="text-xs text-slate-500 whitespace-nowrap">時間</span>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSubject(null);
+                      setSubName('');
+                    }}
+                    className="px-4 py-2 text-xs text-slate-600 hover:bg-slate-100 rounded-lg transition"
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 text-xs bg-blue-600 text-white font-semibold rounded-lg shadow-sm hover:bg-blue-700 transition"
+                  >
+                    保存する
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          <div className="divide-y divide-slate-100">
+            {subjects.map(s => (
+              <div key={s.id} className="py-3.5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="w-4 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: s.color }} />
+                  <div>
+                    <div className="font-semibold text-slate-800 text-sm flex items-center gap-2">
+                      {s.name}
+                      <span className="text-xs text-slate-400 font-normal">({s.shortName})</span>
+                      {s.isArchived && (
+                        <span className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
+                          アーカイブ済み
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      目標総時間: {formatMinutesHours(s.targetTotalMinutes)} ({s.targetTotalMinutes / 60}時間)
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleOpenSubjectModal(s)}
+                    className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-50 transition"
+                    title="編集"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => updateSubject(s.id, { isArchived: !s.isArchived })}
+                    className={`p-1.5 rounded-lg hover:bg-slate-50 transition ${s.isArchived ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}
+                    title={s.isArchived ? 'アーカイブ解除' : 'アーカイブ（非表示化）'}
+                  >
+                    <Archive className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirm(`科目「${s.name}」を削除しますか？\n※過去の学習ログは保持されます。`)) {
+                        deleteSubject(s.id);
+                      }
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-50 transition"
+                    title="削除"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'exams' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-blue-600" />
+                試験日・目標時間設定
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                短答式や論文式の試験日を登録し、メイン目標に指定するとダッシュボード等で逆算指標が表示されます。
+              </p>
+            </div>
+            <button
+              onClick={() => handleOpenExamModal()}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" />
+              試験日を追加
+            </button>
+          </div>
+
+          {(editingExam !== null || examName !== '') && (
+            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+              <form onSubmit={handleSaveExam} className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
+                <h4 className="text-base font-bold text-slate-800">
+                  {editingExam ? '試験日を編集' : '新しい試験日を追加'}
+                </h4>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">試験名</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="例: 令和9年 第Ⅱ回 短答式試験"
+                    value={examName}
+                    onChange={e => setExamName(e.target.value)}
+                    className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">試験日 (YYYY-MM-DD)</label>
+                  <input
+                    type="date"
+                    required
+                    value={examDate}
+                    onChange={e => setExamDate(e.target.value)}
+                    className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">目標総学習時間（時間単位）</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="100"
+                      value={examTargetHours}
+                      onChange={e => setExamTargetHours(Math.max(1, parseInt(e.target.value) || 0))}
+                      className="w-full text-sm font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                    />
+                    <span className="text-xs text-slate-500 whitespace-nowrap">時間</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 block mt-1">目安: 短答 2,000h / 論文 2,800h</span>
+                </div>
+
+                <div>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={examIsPrimary}
+                      onChange={e => setExamIsPrimary(e.target.checked)}
+                      className="rounded text-blue-600"
+                    />
+                    メイン目標試験にする（ダッシュボードで逆算表示）
+                  </label>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingExam(null);
+                      setExamName('');
+                    }}
+                    className="px-4 py-2 text-xs text-slate-600 hover:bg-slate-100 rounded-lg transition"
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 text-xs bg-blue-600 text-white font-semibold rounded-lg shadow-sm hover:bg-blue-700 transition"
+                  >
+                    保存する
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {exams.map(e => (
+              <div
+                key={e.id}
+                className={`p-4 rounded-xl border transition flex items-center justify-between gap-4 ${
+                  e.isPrimary ? 'border-blue-300 bg-blue-50/50' : 'border-slate-200 bg-slate-50/40'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    {e.isPrimary && (
+                      <span className="text-[10px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded-full">
+                        メイン目標
+                      </span>
+                    )}
+                    <h4 className="font-bold text-slate-800 text-sm">{e.name}</h4>
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1 flex items-center gap-4">
+                    <span>試験日: <strong className="text-slate-700">{e.examDate}</strong></span>
+                    <span>目標時間: <strong className="text-slate-700">{formatMinutesHours(e.targetTotalMinutes)}</strong></span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {!e.isPrimary && (
+                    <button
+                      onClick={() => setPrimaryExam(e.id)}
+                      className="px-3 py-1 text-xs bg-white hover:bg-slate-100 text-slate-700 font-medium rounded-lg border border-slate-200 transition"
+                    >
+                      メインにする
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleOpenExamModal(e)}
+                    className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-white transition"
+                    title="編集"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirm(`試験日「${e.name}」を削除しますか？`)) {
+                        deleteExam(e.id);
+                      }
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-white transition"
+                    title="削除"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'backup' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-8">
+          <div className="space-y-3">
+            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <Download className="w-5 h-5 text-blue-600" />
+              データのエクスポート（バックアップ）
+            </h3>
+            <p className="text-xs text-slate-500">
+              すべての学習ログ、予定、科目マスタ、試験日、目標設定を単一のJSONファイル（スキーマ v1.0.0）として書き出します。別の端末へのデータ移行や定期バックアップにご活用ください。
+            </p>
+            <div className="pt-1">
+              <button
+                onClick={handleExport}
+                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-sm transition"
+              >
+                <Download className="w-4 h-4" />
+                JSONバックアップをダウンロード
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-6 border-t border-slate-200 space-y-3">
+            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <Upload className="w-5 h-5 text-blue-600" />
+              データのインポート（復元・結合）
+            </h3>
+            <p className="text-xs text-slate-500">
+              書き出したJSONバックアップファイルを選択して復元します。インポート前にデータ件数のプレビューが表示され、「全上書き」または「マージ」を選択できます。
+            </p>
+            <div className="pt-1">
+              <input
+                type="file"
+                ref={fileInputRef}
+                accept=".json"
+                onChange={handleFileSelect}
+                className="hidden"
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-2 px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-xl text-sm shadow-sm transition"
+              >
+                <Upload className="w-4 h-4" />
+                JSONファイルを選択して復元
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-6 border-t border-rose-100 space-y-3">
+            <h3 className="text-base font-bold text-rose-600 flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5" />
+              全データの初期化
+            </h3>
+            <p className="text-xs text-slate-500">
+              ブラウザ内に保存されているすべての学習記録・予定・設定を消去し、初期状態にリセットします。実行前に現在のバックアップをダウンロードすることをお勧めします。
+            </p>
+            <div className="pt-1">
+              <button
+                onClick={() => {
+                  if (confirm('【警告】すべてのデータが削除されます。直前のバックアップをダウンロードしましたか？本当に初期化しますか？')) {
+                    resetAllData();
+                    showToast('すべてのデータを初期化しました');
+                  }
+                }}
+                className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-xl text-xs border border-rose-200 transition"
+              >
+                全データを初期化する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
