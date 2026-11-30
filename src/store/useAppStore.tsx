@@ -1,5 +1,5 @@
-// アプリケーション状態管理・永続化ストア (localStorage + React Context)
-import React, { createContext, useContext, useState, useEffect } from 'react';
+// アプリケーション状態管理・永続化ストア (localStorage + Firebase Firestore リアルタイム自動同期)
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { 
   AppSettings, 
   Subject, 
@@ -10,17 +10,20 @@ import type {
   AppDataBackup 
 } from '../types';
 import { formatDateKey } from '../utils/date';
+import { auth, googleProvider, db } from '../services/firebase';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import type { User } from 'firebase/auth';
+import { doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
 
 const STORAGE_KEY = 'cpa_study_tracker_data_v1';
 
-// 初期科目マスタ
 export const INITIAL_SUBJECTS: Subject[] = [
   {
     id: 'sub_fin_boki',
     name: '財務会計論（簿記）',
     shortName: '財会・簿記',
     color: '#2563EB',
-    targetTotalMinutes: 42000, // 700時間
+    targetTotalMinutes: 42000,
     sortOrder: 1,
     isArchived: false,
   },
@@ -29,7 +32,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     name: '財務会計論（財務諸表論）',
     shortName: '財会・諸論',
     color: '#3B82F6',
-    targetTotalMinutes: 30000, // 500時間
+    targetTotalMinutes: 30000,
     sortOrder: 2,
     isArchived: false,
   },
@@ -38,7 +41,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     name: '管理会計論',
     shortName: '管理会計',
     color: '#10B981',
-    targetTotalMinutes: 24000, // 400時間
+    targetTotalMinutes: 24000,
     sortOrder: 3,
     isArchived: false,
   },
@@ -47,7 +50,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     name: '監査論',
     shortName: '監査論',
     color: '#F59E0B',
-    targetTotalMinutes: 18000, // 300時間
+    targetTotalMinutes: 18000,
     sortOrder: 4,
     isArchived: false,
   },
@@ -56,7 +59,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     name: '企業法',
     shortName: '企業法',
     color: '#EF4444',
-    targetTotalMinutes: 18000, // 300時間
+    targetTotalMinutes: 18000,
     sortOrder: 5,
     isArchived: false,
   },
@@ -65,7 +68,7 @@ export const INITIAL_SUBJECTS: Subject[] = [
     name: '租税法',
     shortName: '租税法',
     color: '#8B5CF6',
-    targetTotalMinutes: 21000, // 350時間
+    targetTotalMinutes: 21000,
     sortOrder: 6,
     isArchived: false,
   },
@@ -74,36 +77,34 @@ export const INITIAL_SUBJECTS: Subject[] = [
     name: '経営学',
     shortName: '経営学',
     color: '#EC4899',
-    targetTotalMinutes: 15000, // 250時間
+    targetTotalMinutes: 15000,
     sortOrder: 7,
     isArchived: false,
   },
 ];
 
-// 初期試験プリセット
 export const INITIAL_EXAMS: Exam[] = [
   {
     id: 'exam_tandou_2027_05',
     name: '令和9年 第Ⅱ回 短答式試験',
     examDate: '2027-05-23',
-    targetTotalMinutes: 120000, // 2000時間
+    targetTotalMinutes: 120000,
     isPrimary: true,
   },
   {
     id: 'exam_ronbun_2027_08',
     name: '令和9年 論文式試験',
     examDate: '2027-08-20',
-    targetTotalMinutes: 168000, // 2800時間
+    targetTotalMinutes: 168000,
     isPrimary: false,
   },
 ];
 
-// 初期設定
 export const INITIAL_SETTINGS: AppSettings = {
   goals: {
-    weekdayTargetMinutes: 180, // 3時間
-    weekendHolidayTargetMinutes: 600, // 10時間
-    weekStartsOn: 1, // 月曜始まり
+    weekdayTargetMinutes: 180,
+    weekendHolidayTargetMinutes: 600,
+    weekStartsOn: 1,
     streakRule: {
       type: 'min_minutes',
       minMinutes: 30,
@@ -126,7 +127,6 @@ export const INITIAL_SETTINGS: AppSettings = {
   },
 };
 
-// 初期サンプルログ
 function getInitialSampleLogs(): StudyLog[] {
   const logs: StudyLog[] = [];
   const today = new Date();
@@ -160,7 +160,6 @@ function getInitialSampleLogs(): StudyLog[] {
   return logs;
 }
 
-// 初期サンプル予定
 function getInitialSampleEvents(): CalendarEvent[] {
   const today = new Date();
   const nextSat = new Date(today);
@@ -180,6 +179,8 @@ function getInitialSampleEvents(): CalendarEvent[] {
   ];
 }
 
+export type SyncStatus = 'local' | 'synced' | 'syncing' | 'error';
+
 interface AppStoreContextType {
   settings: AppSettings;
   subjects: Subject[];
@@ -187,6 +188,12 @@ interface AppStoreContextType {
   dayOverrides: Record<string, DayOverride>;
   events: CalendarEvent[];
   studyLogs: StudyLog[];
+  
+  // クラウド同期状態
+  currentUser: User | null;
+  syncStatus: SyncStatus;
+  loginWithGoogle: () => Promise<void>;
+  logoutUser: () => Promise<void>;
   
   updateSettings: (newSettings: Partial<AppSettings> | ((prev: AppSettings) => AppSettings)) => void;
   addSubject: (subject: Omit<Subject, 'id'>) => Subject;
@@ -211,6 +218,10 @@ interface AppStoreContextType {
 const AppStoreContext = createContext<AppStoreContextType | null>(null);
 
 export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
+  const isRemoteUpdatingRef = useRef<boolean>(false);
+
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -289,7 +300,74 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return getInitialSampleLogs();
   });
 
-  // 永続化保存
+  // 1. Firebase 認証監視
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, user => {
+      setCurrentUser(user);
+      setSyncStatus(user ? 'synced' : 'local');
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // 2. クラウド同期：Firestore リアルタイムリスナー
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const userDocRef = doc(db, 'cpa_users', currentUser.uid);
+
+    // 初回ロード確認
+    getDoc(userDocRef).then(snapshot => {
+      if (snapshot.exists()) {
+        const cloudData = snapshot.data() as AppDataBackup;
+        isRemoteUpdatingRef.current = true;
+        if (cloudData.settings) setSettings(cloudData.settings);
+        if (cloudData.subjects) setSubjects(cloudData.subjects);
+        if (cloudData.exams) setExams(cloudData.exams);
+        if (cloudData.dayOverrides) setDayOverrides(cloudData.dayOverrides);
+        if (cloudData.events) setEvents(cloudData.events);
+        if (cloudData.studyLogs) setStudyLogs(cloudData.studyLogs);
+        setTimeout(() => { isRemoteUpdatingRef.current = false; }, 300);
+      } else {
+        // クラウド側が空の場合は現在のローカルデータを保存
+        const backup: AppDataBackup = {
+          schemaVersion: '1.0.0',
+          exportedAt: new Date().toISOString(),
+          appName: 'cpa-study-tracker',
+          settings,
+          subjects,
+          exams,
+          dayOverrides,
+          events,
+          studyLogs,
+        };
+        setDoc(userDocRef, backup);
+      }
+    });
+
+    // 他端末での更新を即時反映するリアルタイムリスナー
+    const unsubscribeSnapshot = onSnapshot(userDocRef, snapshot => {
+      if (!snapshot.exists()) return;
+      if (snapshot.metadata.hasPendingWrites) return; // 自分のローカル書き込みはスキップ
+
+      const cloudData = snapshot.data() as AppDataBackup;
+      isRemoteUpdatingRef.current = true;
+      if (cloudData.settings) setSettings(cloudData.settings);
+      if (cloudData.subjects) setSubjects(cloudData.subjects);
+      if (cloudData.exams) setExams(cloudData.exams);
+      if (cloudData.dayOverrides) setDayOverrides(cloudData.dayOverrides);
+      if (cloudData.events) setEvents(cloudData.events);
+      if (cloudData.studyLogs) setStudyLogs(cloudData.studyLogs);
+      setSyncStatus('synced');
+      setTimeout(() => { isRemoteUpdatingRef.current = false; }, 300);
+    }, err => {
+      console.warn('Firestore同期エラー:', err);
+      setSyncStatus('error');
+    });
+
+    return () => unsubscribeSnapshot();
+  }, [currentUser]);
+
+  // 3. データ変更時の永続化（localStorage + Firestoreへ自動同期）
   useEffect(() => {
     const backup: AppDataBackup = {
       schemaVersion: '1.0.0',
@@ -302,14 +380,47 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       events,
       studyLogs,
     };
+
+    // localStorageへの保存
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
     } catch (e) {
       console.error('localStorage保存失敗:', e);
     }
-  }, [settings, subjects, exams, dayOverrides, events, studyLogs]);
 
-  // 設定更新
+    // クラウド側への自動同期（リモートからの受信更新でない場合）
+    if (currentUser && !isRemoteUpdatingRef.current) {
+      setSyncStatus('syncing');
+      const userDocRef = doc(db, 'cpa_users', currentUser.uid);
+      setDoc(userDocRef, backup)
+        .then(() => setSyncStatus('synced'))
+        .catch(err => {
+          console.error('Firestore更新失敗:', err);
+          setSyncStatus('error');
+        });
+    }
+  }, [settings, subjects, exams, dayOverrides, events, studyLogs, currentUser]);
+
+  // Google ログイン
+  const loginWithGoogle = async () => {
+    try {
+      setSyncStatus('syncing');
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: any) {
+      console.error('ログイン失敗:', err);
+      alert('Googleログインに失敗しました。');
+      setSyncStatus('local');
+    }
+  };
+
+  // ログアウト
+  const logoutUser = async () => {
+    if (confirm('ログアウトしますか？\n端末内のローカルデータは保持されます。')) {
+      await signOut(auth);
+      setSyncStatus('local');
+    }
+  };
+
   const updateSettings = (updater: Partial<AppSettings> | ((prev: AppSettings) => AppSettings)) => {
     setSettings(prev => {
       if (typeof updater === 'function') {
@@ -319,7 +430,6 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  // 科目操作
   const addSubject = (subjectData: Omit<Subject, 'id'>): Subject => {
     const newSubject: Subject = {
       ...subjectData,
@@ -337,7 +447,6 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSubjects(prev => prev.filter(s => s.id !== id));
   };
 
-  // 試験日操作
   const addExam = (examData: Omit<Exam, 'id'>): Exam => {
     const newExam: Exam = {
       ...examData,
@@ -380,7 +489,6 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setExams(prev => prev.map(e => ({ ...e, isPrimary: e.id === id })));
   };
 
-  // 日別オーバーライド
   const setDayOverride = (date: string, override: Partial<DayOverride> | null) => {
     setDayOverrides(prev => {
       const copy = { ...prev };
@@ -397,7 +505,6 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  // 予定操作
   const addEvent = (eventData: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>): CalendarEvent => {
     const now = new Date().toISOString();
     const newEvent: CalendarEvent = {
@@ -419,7 +526,6 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setEvents(prev => prev.filter(e => e.id !== id));
   };
 
-  // 学習ログ操作
   const addStudyLog = (logData: Omit<StudyLog, 'id' | 'createdAt'>): StudyLog => {
     const newLog: StudyLog = {
       ...logData,
@@ -438,7 +544,6 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setStudyLogs(prev => prev.filter(l => l.id !== id));
   };
 
-  // エクスポート
   const exportBackupData = (): AppDataBackup => {
     return {
       schemaVersion: '1.0.0',
@@ -453,7 +558,6 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   };
 
-  // インポート
   const importBackupData = (data: AppDataBackup, mode: 'overwrite' | 'merge') => {
     try {
       if (!data || data.schemaVersion !== '1.0.0') {
@@ -541,6 +645,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         dayOverrides,
         events,
         studyLogs,
+        currentUser,
+        syncStatus,
+        loginWithGoogle,
+        logoutUser,
         updateSettings,
         addSubject,
         updateSubject,

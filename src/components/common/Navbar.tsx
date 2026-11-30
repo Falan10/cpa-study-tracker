@@ -1,6 +1,7 @@
-// 共通ナビゲーションバー (レスポンシブ・タイマー継続バッジ付き)
+// 共通ナビゲーションバー (レスポンシブ・タイマー継続バッジ・クラウド同期ステータス付き)
 import React from 'react';
 import { useTimer } from '../../store/useTimer';
+import { useAppStore } from '../../store/useAppStore';
 import { formatSecondsClock } from '../../utils/date';
 import { 
   LayoutDashboard, 
@@ -8,7 +9,11 @@ import {
   Calendar, 
   BarChart2, 
   Settings, 
-  GraduationCap
+  GraduationCap,
+  Cloud,
+  CloudCheck,
+  RefreshCw,
+  LogOut
 } from 'lucide-react';
 
 export type NavTab = 'dashboard' | 'timer' | 'calendar' | 'analytics' | 'settings';
@@ -20,6 +25,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
   const { isRunning, timeLeftSeconds, phase } = useTimer();
+  const { currentUser, syncStatus, loginWithGoogle, logoutUser } = useAppStore();
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.FC<{ className?: string }> }> = [
     { id: 'dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
@@ -73,18 +79,69 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
             })}
           </nav>
 
-          {/* 右端: タイマー稼働中ミニステータス */}
-          <div className="flex items-center gap-3">
+          {/* 右端: タイマーステータス & クラウド自動同期ステータス */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* タイマー稼働中ミニステータス */}
             {isRunning && currentTab !== 'timer' && (
               <button
                 onClick={() => onSelectTab('timer')}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 shadow-sm animate-pulse hover:bg-amber-100 transition"
+                className="flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 shadow-sm animate-pulse hover:bg-amber-100 transition"
                 title="タイマー画面へ"
               >
                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                <span>
-                  {phase === 'focus' ? '🍅 集中' : '☕ 休憩'}: {formatSecondsClock(timeLeftSeconds)}
+                <span className="font-mono">
+                  {phase === 'focus' ? '🍅' : '☕'} {formatSecondsClock(timeLeftSeconds)}
                 </span>
+              </button>
+            )}
+
+            {/* クラウド同期ボタン / アカウント情報 */}
+            {currentUser ? (
+              <div className="flex items-center gap-2 bg-slate-50 p-1 pr-2 rounded-full border border-slate-200 text-xs">
+                {currentUser.photoURL ? (
+                  <img
+                    src={currentUser.photoURL}
+                    alt={currentUser.displayName || ''}
+                    className="w-6 h-6 rounded-full border border-blue-400"
+                  />
+                ) : (
+                  <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-[10px]">
+                    {currentUser.displayName?.charAt(0) || 'U'}
+                  </div>
+                )}
+                
+                <span className="hidden sm:inline font-semibold text-slate-700 max-w-[90px] truncate" title={currentUser.displayName || ''}>
+                  {currentUser.displayName}
+                </span>
+
+                <span 
+                  className="flex items-center text-[10px] text-emerald-600 font-bold"
+                  title="クラウドにリアルタイム自動同期中"
+                >
+                  {syncStatus === 'syncing' ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                  ) : (
+                    <CloudCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  )}
+                </span>
+
+                <button
+                  onClick={logoutUser}
+                  className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition"
+                  title="ログアウト"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={loginWithGoogle}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 shadow-sm transition"
+                title="Googleでログインしてスマホ・PC間で自動データ同期"
+              >
+                <Cloud className="w-3.5 h-3.5 text-blue-600" />
+                <span className="hidden sm:inline">Googleで自動同期</span>
+                <span className="sm:hidden">同期</span>
               </button>
             )}
           </div>

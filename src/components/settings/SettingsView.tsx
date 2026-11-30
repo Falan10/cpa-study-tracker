@@ -16,7 +16,11 @@ import {
   Check, 
   AlertTriangle,
   FileCheck,
-  Calendar
+  Calendar,
+  Cloud,
+  CloudCheck,
+  LogIn,
+  LogOut
 } from 'lucide-react';
 
 const COLOR_PRESETS = [
@@ -42,6 +46,10 @@ export const SettingsView: React.FC = () => {
     exportBackupData,
     importBackupData,
     resetAllData,
+    currentUser,
+    syncStatus,
+    loginWithGoogle,
+    logoutUser,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<'goals' | 'subjects' | 'exams' | 'backup'>('goals');
@@ -314,7 +322,7 @@ export const SettingsView: React.FC = () => {
             activeTab === 'backup' ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          バックアップ・復元
+          クラウド同期・バックアップ
         </button>
       </div>
 
@@ -820,10 +828,74 @@ export const SettingsView: React.FC = () => {
 
       {activeTab === 'backup' && (
         <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-8">
-          <div className="space-y-3">
+          {/* クラウドリアルタイム自動同期 */}
+          <div className="space-y-4">
+            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <Cloud className="w-5 h-5 text-blue-600" />
+              端末間 リアルタイム自動データ同期（クラウド同期）
+            </h3>
+            <p className="text-xs text-slate-500">
+              スマートフォンとPCの両方で同じGoogleアカウントでログインすると、学習ログや予定、目標がFirebaseクラウドを通じて自動でリアルタイム同期されます。
+            </p>
+
+            <div className="p-4 rounded-xl border border-blue-100 bg-blue-50/50 flex flex-wrap items-center justify-between gap-4">
+              {currentUser ? (
+                <div className="flex items-center gap-3">
+                  {currentUser.photoURL ? (
+                    <img
+                      src={currentUser.photoURL}
+                      alt={currentUser.displayName || ''}
+                      className="w-10 h-10 rounded-full border border-blue-400"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">
+                      {currentUser.displayName?.charAt(0) || 'U'}
+                    </div>
+                  )}
+                  <div>
+                    <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                      {currentUser.displayName}
+                      <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                        <CloudCheck className="w-3 h-3" />
+                        {syncStatus === 'syncing' ? '同期中...' : '自動同期中'}
+                      </span>
+                    </div>
+                    <span className="text-xs text-slate-500">{currentUser.email}</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-0.5">
+                  <span className="font-bold text-slate-800 text-sm block">未ログイン（端末ローカル保存中）</span>
+                  <span className="text-xs text-slate-500 block">Googleでログインすると、スマホ・PC間の自動同期が有効になります。</span>
+                </div>
+              )}
+
+              <div>
+                {currentUser ? (
+                  <button
+                    onClick={logoutUser}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-xl text-xs border border-slate-300 transition"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    ログアウト
+                  </button>
+                ) : (
+                  <button
+                    onClick={loginWithGoogle}
+                    className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    Googleアカウントでログインして自動同期
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-6 border-t border-slate-200 space-y-3">
             <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
               <Download className="w-5 h-5 text-blue-600" />
-              データのエクスポート（バックアップ）
+              手動データエクスポート（JSONバックアップ）
             </h3>
             <p className="text-xs text-slate-500">
               すべての学習ログ、予定、科目マスタ、試験日、目標設定を単一のJSONファイル（スキーマ v1.0.0）として書き出します。別の端末へのデータ移行や定期バックアップにご活用ください。
