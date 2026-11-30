@@ -1,0 +1,16 @@
+{
+  "name": "公認会計士試験 学習管理アプリ",
+  "short_name": "CPA Tracker",
+  "description": "公認会計士試験の学習時間・ポモドーロタイマー・逆算スケジュール管理",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
