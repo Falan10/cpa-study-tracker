@@ -28,12 +28,21 @@ const TAB_TO_HASH: Record<NavTab, string> = {
 const MainContent: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<NavTab>(() => {
     const hash = window.location.hash;
+    if (hash.startsWith('#/settings')) return 'settings';
     return TAB_HASH_MAP[hash] || 'dashboard';
   });
+  const [settingsTabRequest, setSettingsTabRequest] = useState<'goals' | 'subjects' | 'exams' | 'backup'>('goals');
 
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash;
+      if (hash.startsWith('#/settings')) {
+        setCurrentTab('settings');
+        if (hash === '#/settings/backup') {
+          setSettingsTabRequest('backup');
+        }
+        return;
+      }
       const tab = TAB_HASH_MAP[hash] || 'dashboard';
       setCurrentTab(tab);
     };
@@ -42,9 +51,15 @@ const MainContent: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const handleSelectTab = (tab: NavTab) => {
+  const handleSelectTab = (tab: NavTab, subTab?: 'goals' | 'subjects' | 'exams' | 'backup') => {
+    if (tab === 'settings' && subTab) {
+      setSettingsTabRequest(subTab);
+      window.location.hash = subTab === 'backup' ? '#/settings/backup' : '#/settings';
+    } else {
+      if (tab === 'settings') setSettingsTabRequest('goals');
+      window.location.hash = TAB_TO_HASH[tab];
+    }
     setCurrentTab(tab);
-    window.location.hash = TAB_TO_HASH[tab];
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -57,7 +72,7 @@ const MainContent: React.FC = () => {
         {currentTab === 'timer' && <TimerView />}
         {currentTab === 'calendar' && <CalendarView />}
         {currentTab === 'analytics' && <AnalyticsView />}
-        {currentTab === 'settings' && <SettingsView />}
+        {currentTab === 'settings' && <SettingsView initialTab={settingsTabRequest} />}
       </main>
 
       <footer className="hidden md:block py-6 text-center text-xs text-slate-400 border-t border-slate-200 bg-white">

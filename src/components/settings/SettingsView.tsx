@@ -1,8 +1,15 @@
 // 設定・データ管理画面コンポーネント (目標設定、科目マスタCRUD、試験日管理、JSONエクスポート/インポート/初期化)
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import type { Subject, Exam, AppDataBackup } from '../../types';
 import { formatMinutesJapanese, formatMinutesHours, formatDateKey } from '../../utils/date';
+import {
+  firebaseConfigSource,
+  activeProjectId,
+  parseFirebaseConfigText,
+  saveCustomFirebaseConfig,
+  clearCustomFirebaseConfig,
+} from '../../services/firebase';
 import { 
   Settings as SettingsIcon, 
   BookOpen, 
@@ -20,7 +27,8 @@ import {
   Cloud,
   CloudCheck,
   LogIn,
-  LogOut
+  LogOut,
+  KeyRound
 } from 'lucide-react';
 
 const COLOR_PRESETS = [
@@ -30,7 +38,11 @@ const COLOR_PRESETS = [
   '#6366F1', '#475569'
 ];
 
-export const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  initialTab?: 'goals' | 'subjects' | 'exams' | 'backup';
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals' }) => {
   const {
     settings,
     updateSettings,
@@ -46,14 +58,20 @@ export const SettingsView: React.FC = () => {
     exportBackupData,
     importBackupData,
     resetAllData,
+    isFirebaseConfigured,
     currentUser,
     syncStatus,
     loginWithGoogle,
     logoutUser,
   } = useAppStore();
 
-  const [activeTab, setActiveTab] = useState<'goals' | 'subjects' | 'exams' | 'backup'>('goals');
+  const [activeTab, setActiveTab] = useState<'goals' | 'subjects' | 'exams' | 'backup'>(initialTab);
+  const [firebaseConfigInput, setFirebaseConfigInput] = useState('');
   const [saveToast, setSaveToast] = useState('');
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const showToast = (msg: string) => {
     setSaveToast(msg);
@@ -830,66 +848,142 @@ export const SettingsView: React.FC = () => {
         <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-8">
           {/* クラウドリアルタイム自動同期 */}
           <div className="space-y-4">
-            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <Cloud className="w-5 h-5 text-blue-600" />
-              端末間 リアルタイム自動データ同期（クラウド同期）
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                <Cloud className="w-5 h-5 text-blue-600" />
+                端末間 リアルタイム自動データ同期（クラウド同期）
+              </h3>
+              {isFirebaseConfigured && activeProjectId && (
+                <span className="text-[11px] font-mono bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full border border-slate-200">
+                  Firebase Project: <strong>{activeProjectId}</strong>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500">
-              スマートフォンとPCの両方で同じGoogleアカウントでログインすると、学習ログや予定、目標がFirebaseクラウドを通じて自動でリアルタイム同期されます。
+              スマートフォンとPCの両方で同じGoogleアカウントでログインすると、学習ログや予定、目標がCPAアプリ専用のFirebaseクラウドを通じて自動でリアルタイム同期されます。
             </p>
 
-            <div className="p-4 rounded-xl border border-blue-100 bg-blue-50/50 flex flex-wrap items-center justify-between gap-4">
-              {currentUser ? (
-                <div className="flex items-center gap-3">
-                  {currentUser.photoURL ? (
-                    <img
-                      src={currentUser.photoURL}
-                      alt={currentUser.displayName || ''}
-                      className="w-10 h-10 rounded-full border border-blue-400"
-                    />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">
-                      {currentUser.displayName?.charAt(0) || 'U'}
-                    </div>
-                  )}
-                  <div>
-                    <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                      {currentUser.displayName}
-                      <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
-                        <CloudCheck className="w-3 h-3" />
-                        {syncStatus === 'syncing' ? '同期中...' : '自動同期中'}
-                      </span>
-                    </div>
-                    <span className="text-xs text-slate-500">{currentUser.email}</span>
+            {!isFirebaseConfigured ? (
+              <div className="p-4 sm:p-5 rounded-2xl border border-amber-200 bg-amber-50/70 space-y-4">
+                <div className="flex items-start gap-2.5 text-amber-900">
+                  <KeyRound className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                  <div className="space-y-1 text-xs">
+                    <div className="font-bold text-sm">CPAアプリ専用のFirebaseプロジェクトが未設定です</div>
+                    <p className="text-amber-800 leading-relaxed">
+                      ギターコードアプリとは別のFirebaseプロジェクトを使うため、現在クラウド同期は無効（端末ローカル保存のみ）になっています。
+                      Firebase Consoleで新しくプロジェクトを作成し、発行された <code className="bg-amber-100 px-1 rounded">firebaseConfig</code> を下記に貼り付けるか、コード（<code className="bg-amber-100 px-1 rounded">src/services/firebase.ts</code> / GitHub Secrets）に設定してください。
+                    </p>
                   </div>
                 </div>
-              ) : (
-                <div className="space-y-0.5">
-                  <span className="font-bold text-slate-800 text-sm block">未ログイン（端末ローカル保存中）</span>
-                  <span className="text-xs text-slate-500 block">Googleでログインすると、スマホ・PC間の自動同期が有効になります。</span>
-                </div>
-              )}
 
-              <div>
-                {currentUser ? (
-                  <button
-                    onClick={logoutUser}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-xl text-xs border border-slate-300 transition"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    ログアウト
-                  </button>
-                ) : (
-                  <button
-                    onClick={loginWithGoogle}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    Googleアカウントでログインして自動同期
-                  </button>
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Firebase 設定スニペット（<code className="text-[11px]">const firebaseConfig = &#123; ... &#125;;</code> または JSON）を貼り付け：
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={firebaseConfigInput}
+                    onChange={e => setFirebaseConfigInput(e.target.value)}
+                    placeholder={`{\n  apiKey: "AIzaSy...",\n  authDomain: "your-cpa-app.firebaseapp.com",\n  projectId: "your-cpa-app",\n  appId: "1:..."\n}`}
+                    className="w-full text-xs font-mono border border-amber-300 rounded-xl p-3 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">
+                      ※ この端末のブラウザに保存して即座に接続テストできます（全端末で自動適用するにはコード/GitHub Secretsへの設定を推奨）。
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parsed = parseFirebaseConfigText(firebaseConfigInput);
+                        if (!parsed) {
+                          alert('有効な firebaseConfig（apiKey, authDomain, projectId, appId）が読み取れませんでした。');
+                          return;
+                        }
+                        saveCustomFirebaseConfig(parsed);
+                        alert(`プロジェクト「${parsed.projectId}」を保存しました。設定を反映するためページを再読み込みします。`);
+                        window.location.reload();
+                      }}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition"
+                    >
+                      設定を保存して有効化
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-4 rounded-xl border border-blue-100 bg-blue-50/50 flex flex-wrap items-center justify-between gap-4">
+                  {currentUser ? (
+                    <div className="flex items-center gap-3">
+                      {currentUser.photoURL ? (
+                        <img
+                          src={currentUser.photoURL}
+                          alt={currentUser.displayName || ''}
+                          className="w-10 h-10 rounded-full border border-blue-400"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">
+                          {currentUser.displayName?.charAt(0) || 'U'}
+                        </div>
+                      )}
+                      <div>
+                        <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                          {currentUser.displayName}
+                          <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                            <CloudCheck className="w-3 h-3" />
+                            {syncStatus === 'syncing' ? '同期中...' : '自動同期中'}
+                          </span>
+                        </div>
+                        <span className="text-xs text-slate-500">{currentUser.email}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      <span className="font-bold text-slate-800 text-sm block">未ログイン（端末ローカル保存中）</span>
+                      <span className="text-xs text-slate-500 block">Googleでログインすると、スマホ・PC間の自動同期が有効になります。</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    {currentUser ? (
+                      <button
+                        onClick={logoutUser}
+                        className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-xl text-xs border border-slate-300 transition"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        ログアウト
+                      </button>
+                    ) : (
+                      <button
+                        onClick={loginWithGoogle}
+                        className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        Googleアカウントでログインして自動同期
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {firebaseConfigSource === 'custom' && (
+                  <div className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600">
+                    <span>ブラウザに保存された個別Firebase設定を使用中（Project: <strong>{activeProjectId}</strong>）</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm('このブラウザに保存したFirebase設定を解除してページを再読み込みしますか？')) {
+                          clearCustomFirebaseConfig();
+                          window.location.reload();
+                        }
+                      }}
+                      className="text-rose-600 hover:underline font-semibold"
+                    >
+                      設定を解除
+                    </button>
+                  </div>
                 )}
               </div>
-            </div>
+            )}
           </div>
 
           <div className="pt-6 border-t border-slate-200 space-y-3">

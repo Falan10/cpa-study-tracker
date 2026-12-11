@@ -20,12 +20,12 @@ export type NavTab = 'dashboard' | 'timer' | 'calendar' | 'analytics' | 'setting
 
 interface NavbarProps {
   currentTab: NavTab;
-  onSelectTab: (tab: NavTab) => void;
+  onSelectTab: (tab: NavTab, subTab?: 'goals' | 'subjects' | 'exams' | 'backup') => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
   const { isRunning, timeLeftSeconds, phase } = useTimer();
-  const { currentUser, syncStatus, loginWithGoogle, logoutUser } = useAppStore();
+  const { isFirebaseConfigured, currentUser, syncStatus, loginWithGoogle, logoutUser } = useAppStore();
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.FC<{ className?: string }> }> = [
     { id: 'dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
@@ -96,7 +96,17 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
             )}
 
             {/* クラウド同期ボタン / アカウント情報 */}
-            {currentUser ? (
+            {!isFirebaseConfigured ? (
+              <button
+                onClick={() => onSelectTab('settings', 'backup')}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 shadow-sm transition"
+                title="CPA専用Firebaseプロジェクトを設定して自動データ同期を有効化"
+              >
+                <Cloud className="w-3.5 h-3.5 text-amber-600" />
+                <span className="hidden sm:inline">同期設定</span>
+                <span className="sm:hidden">同期設定</span>
+              </button>
+            ) : currentUser ? (
               <div className="flex items-center gap-2 bg-slate-50 p-1 pr-2 rounded-full border border-slate-200 text-xs">
                 {currentUser.photoURL ? (
                   <img

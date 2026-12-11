@@ -10,7 +10,7 @@ import type {
   AppDataBackup 
 } from '../types';
 import { formatDateKey } from '../utils/date';
-import { auth, googleProvider, db } from '../services/firebase';
+import { auth, googleProvider, db, isFirebaseConfigured } from '../services/firebase';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import type { User } from 'firebase/auth';
 import { doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
@@ -190,9 +190,10 @@ interface AppStoreContextType {
   studyLogs: StudyLog[];
   
   // クラウド同期状態
+  isFirebaseConfigured: boolean;
   currentUser: User | null;
   syncStatus: SyncStatus;
-  loginWithGoogle: () => Promise<void>;
+  loginWithGoogle: () => Promise<boolean>;
   logoutUser: () => Promise<void>;
   
   updateSettings: (newSettings: Partial<AppSettings> | ((prev: AppSettings) => AppSettings)) => void;
@@ -302,6 +303,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // 1. Firebase 認証監視
   useEffect(() => {
+    if (!auth) {
+      setSyncStatus('local');
+      return;
+    }
     const unsubscribe = onAuthStateChanged(auth, user => {
       setCurrentUser(user);
       setSyncStatus(user ? 'synced' : 'local');
@@ -311,7 +316,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // 2. クラウド同期：Firestore リアルタイムリスナー
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || !db) return;
 
     const userDocRef = doc(db, 'cpa_users', currentUser.uid);
 
@@ -389,7 +394,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     // クラウド側への自動同期（リモートからの受信更新でない場合）
-    if (currentUser && !isRemoteUpdatingRef.current) {
+    if (currentUser && db && !isRemoteUpdatingRef.current) {
       setSyncStatus('syncing');
       const userDocRef = doc(db, 'cpa_users', currentUser.uid);
       setDoc(userDocRef, backup)
@@ -402,19 +407,31 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [settings, subjects, exams, dayOverrides, events, studyLogs, currentUser]);
 
   // Google ログイン
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = async (): Promise<boolean> => {
+    if (!auth || !googleProvider) {
+      return false;
+    }
     try {
       setSyncStatus('syncing');
       await signInWithPopup(auth, googleProvider);
+      return true;
     } catch (err: any) {
       console.error('ログイン失敗:', err);
-      alert('Googleログインに失敗しました。');
+      if (err?.code === 'auth/unauthorized-domain') {
+        alert('このドメインはFirebase Authenticationの「承認済みドメイン」に登録されていません。\nFirebase Console > Authentication > Settings > 承認済みドメイン にこのサイトのドメインを追加してください。');
+      } else if (err?.code === 'auth/popup-blocked') {
+        alert('ポップアップがブロックされました。ブラウザのポップアップ許可を有効にしてから再度お試しください。');
+      } else if (err?.code !== 'auth/popup-closed-by-user') {
+        alert(`Googleログインに失敗しました: ${err?.message || '不明なエラー'}`);
+      }
       setSyncStatus('local');
+      return false;
     }
   };
 
   // ログアウト
   const logoutUser = async () => {
+    if (!auth) return;
     if (confirm('ログアウトしますか？\n端末内のローカルデータは保持されます。')) {
       await signOut(auth);
       setSyncStatus('local');
@@ -645,6 +662,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         dayOverrides,
         events,
         studyLogs,
+        isFirebaseConfigured,
         currentUser,
         syncStatus,
         loginWithGoogle,
