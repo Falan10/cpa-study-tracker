@@ -19,16 +19,15 @@ export interface FirebaseConfigData {
 const CUSTOM_CONFIG_STORAGE_KEY = 'cpa_study_tracker_firebase_config_v1';
 
 /**
- * CPAアプリ専用のFirebase設定（直接コードに設定する場合、または .env / GitHub Secrets を使用）
- * ※ ギターコードアプリとは独立した新しいFirebaseプロジェクトの設定値を設定してください
+ * CPAアプリ専用のFirebase設定（環境変数優先、未設定時はCPA専用プロジェクトのデフォルト値を使用）
  */
 export const CPA_FIREBASE_CONFIG: FirebaseConfigData = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyBp9akEn6KtvET5RI5PXMAgRzCjKiMZNLU',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'cpa-study-2bda3.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'cpa-study-2bda3',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'cpa-study-2bda3.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '960886793604',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:960886793604:web:495539a57b3d62de54a9d1',
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '',
 };
 
