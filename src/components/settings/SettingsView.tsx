@@ -34,6 +34,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { buildMuseLinkUrl } from '../../services/museSummary';
+import { NumericInput } from '../common/NumericInput';
 
 const COLOR_PRESETS = [
   '#2563EB', '#3B82F6', '#0284C7', '#0D9488', '#10B981', 
@@ -392,14 +393,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                 平日目標時間（分）
               </label>
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  step="15"
+                <NumericInput
+                  min={0}
+                  max={1440}
+                  fallbackValue={180}
                   value={settings.goals.weekdayTargetMinutes}
-                  onChange={e => updateSettings(prev => ({
+                  onChange={val => updateSettings(prev => ({
                     ...prev,
-                    goals: { ...prev.goals, weekdayTargetMinutes: Math.max(0, parseInt(e.target.value) || 0) }
+                    goals: { ...prev.goals, weekdayTargetMinutes: val }
                   }))}
                   className="w-full text-base font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
                 />
@@ -415,14 +416,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                 休日・祝日目標時間（分）
               </label>
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  step="15"
+                <NumericInput
+                  min={0}
+                  max={1440}
+                  fallbackValue={600}
                   value={settings.goals.weekendHolidayTargetMinutes}
-                  onChange={e => updateSettings(prev => ({
+                  onChange={val => updateSettings(prev => ({
                     ...prev,
-                    goals: { ...prev.goals, weekendHolidayTargetMinutes: Math.max(0, parseInt(e.target.value) || 0) }
+                    goals: { ...prev.goals, weekendHolidayTargetMinutes: val }
                   }))}
                   className="w-full text-base font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
                 />
@@ -492,18 +493,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                   <span className="font-semibold text-slate-800">パターンA：1日の学習時間が一定分以上で達成</span>
                   <div className="flex items-center gap-2 pt-1">
                     <span className="text-xs text-slate-500">基準分:</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="480"
+                    <NumericInput
+                      min={1}
+                      max={480}
+                      fallbackValue={30}
                       value={settings.goals.streakRule.minMinutes}
-                      onChange={e => updateSettings(prev => ({
+                      onChange={val => updateSettings(prev => ({
                         ...prev,
                         goals: {
                           ...prev.goals,
                           streakRule: {
                             ...prev.goals.streakRule,
-                            minMinutes: Math.max(1, parseInt(e.target.value) || 30)
+                            minMinutes: val
                           }
                         }
                       }))}
@@ -532,19 +533,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                   <span className="font-semibold text-slate-800">パターンB：その日の目標時間に対する達成率で判定</span>
                   <div className="flex items-center gap-2 pt-1">
                     <span className="text-xs text-slate-500">目標の:</span>
-                    <input
-                      type="number"
-                      min="10"
-                      max="100"
-                      step="5"
+                    <NumericInput
+                      min={10}
+                      max={100}
+                      fallbackValue={50}
                       value={Math.round(settings.goals.streakRule.targetRatio * 100)}
-                      onChange={e => updateSettings(prev => ({
+                      onChange={val => updateSettings(prev => ({
                         ...prev,
                         goals: {
                           ...prev.goals,
                           streakRule: {
                             ...prev.goals.streakRule,
-                            targetRatio: Math.max(0.1, (parseInt(e.target.value) || 50) / 100)
+                            targetRatio: val / 100
                           }
                         }
                       }))}
@@ -635,11 +635,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">科目別目標総時間（時間単位）</label>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="0"
+                    <NumericInput
+                      min={0}
+                      fallbackValue={0}
                       value={subTargetHours}
-                      onChange={e => setSubTargetHours(Math.max(0, parseInt(e.target.value) || 0))}
+                      onChange={setSubTargetHours}
                       className="w-full text-sm font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
                     />
                     <span className="text-xs text-slate-500 whitespace-nowrap">時間</span>
@@ -776,11 +776,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">目標総学習時間（時間単位）</label>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="100"
+                    <NumericInput
+                      min={1}
+                      fallbackValue={2000}
                       value={examTargetHours}
-                      onChange={e => setExamTargetHours(Math.max(1, parseInt(e.target.value) || 0))}
+                      onChange={setExamTargetHours}
                       className="w-full text-sm font-bold border border-slate-300 rounded-lg px-3 py-2 bg-white"
                     />
                     <span className="text-xs text-slate-500 whitespace-nowrap">時間</span>

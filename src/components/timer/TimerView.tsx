@@ -5,6 +5,7 @@ import type { TimerPhase } from '../../store/useTimer';
 import { useAppStore } from '../../store/useAppStore';
 import { formatSecondsClock, formatMinutesJapanese, formatDateKey } from '../../utils/date';
 import { playNotificationSound, requestNotificationPermission } from '../../utils/sound';
+import { NumericInput } from '../common/NumericInput';
 import { 
   Play, 
   Pause, 
@@ -261,14 +262,14 @@ export const TimerView: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100">
             <span className="text-xs font-semibold text-slate-500 block mb-1">集中時間 (分)</span>
-            <input
-              type="number"
-              min="1"
-              max="120"
+            <NumericInput
+              min={1}
+              max={120}
+              fallbackValue={25}
               value={settings.timer.focusMinutes}
-              onChange={e => updateSettings(prev => ({
+              onChange={val => updateSettings(prev => ({
                 ...prev,
-                timer: { ...prev.timer, focusMinutes: Math.max(1, parseInt(e.target.value) || 25) }
+                timer: { ...prev.timer, focusMinutes: val }
               }))}
               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-sm font-semibold"
             />
@@ -276,14 +277,14 @@ export const TimerView: React.FC = () => {
 
           <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100">
             <span className="text-xs font-semibold text-slate-500 block mb-1">小休憩 (分)</span>
-            <input
-              type="number"
-              min="1"
-              max="30"
+            <NumericInput
+              min={1}
+              max={30}
+              fallbackValue={5}
               value={settings.timer.shortBreakMinutes}
-              onChange={e => updateSettings(prev => ({
+              onChange={val => updateSettings(prev => ({
                 ...prev,
-                timer: { ...prev.timer, shortBreakMinutes: Math.max(1, parseInt(e.target.value) || 5) }
+                timer: { ...prev.timer, shortBreakMinutes: val }
               }))}
               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-sm font-semibold"
             />
@@ -291,14 +292,14 @@ export const TimerView: React.FC = () => {
 
           <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100">
             <span className="text-xs font-semibold text-slate-500 block mb-1">長休憩 (分)</span>
-            <input
-              type="number"
-              min="1"
-              max="60"
+            <NumericInput
+              min={1}
+              max={60}
+              fallbackValue={15}
               value={settings.timer.longBreakMinutes}
-              onChange={e => updateSettings(prev => ({
+              onChange={val => updateSettings(prev => ({
                 ...prev,
-                timer: { ...prev.timer, longBreakMinutes: Math.max(1, parseInt(e.target.value) || 15) }
+                timer: { ...prev.timer, longBreakMinutes: val }
               }))}
               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-sm font-semibold"
             />
@@ -306,14 +307,14 @@ export const TimerView: React.FC = () => {
 
           <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-100">
             <span className="text-xs font-semibold text-slate-500 block mb-1">長休憩サイクル</span>
-            <input
-              type="number"
-              min="1"
-              max="10"
+            <NumericInput
+              min={1}
+              max={10}
+              fallbackValue={4}
               value={settings.timer.longBreakInterval}
-              onChange={e => updateSettings(prev => ({
+              onChange={val => updateSettings(prev => ({
                 ...prev,
-                timer: { ...prev.timer, longBreakInterval: Math.max(1, parseInt(e.target.value) || 4) }
+                timer: { ...prev.timer, longBreakInterval: val }
               }))}
               className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-sm font-semibold"
             />

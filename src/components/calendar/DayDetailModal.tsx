@@ -9,6 +9,7 @@ import {
   WEEKDAY_NAMES 
 } from '../../utils/date';
 import { getHolidayName } from '../../utils/holidays';
+import { NumericInput } from '../common/NumericInput';
 import { 
   X, 
   Plus, 
@@ -429,12 +430,13 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({ dateStr, onClose
                       学習時間（分）
                     </label>
                     <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        max="1440"
+                      <NumericInput
                         value={logMinutes}
-                        onChange={e => setLogMinutes(Math.max(1, parseInt(e.target.value) || 0))}
+                        onChange={setLogMinutes}
+                        min={1}
+                        max={1440}
+                        allowEmpty={true}
+                        placeholder="例: 60"
                         required
                         className="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
                       />
@@ -557,12 +559,12 @@ export const DayDetailModal: React.FC<DayDetailModalProps> = ({ dateStr, onClose
                     </div>
                     {overrideType === 'custom' && (
                       <div className="flex items-center gap-2 pt-1">
-                        <input
-                          type="number"
-                          min="0"
-                          max="1440"
+                        <NumericInput
                           value={customMinutes}
-                          onChange={e => setCustomMinutes(Math.max(0, parseInt(e.target.value) || 0))}
+                          onChange={setCustomMinutes}
+                          min={0}
+                          max={1440}
+                          fallbackValue={0}
                           className="w-32 text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white font-semibold"
                         />
                         <span className="text-xs text-slate-600">
