@@ -60,6 +60,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
     updateExam,
     deleteExam,
     setPrimaryExam,
+    addSampleExams,
     exportBackupData,
     importBackupData,
     resetAllData,
@@ -733,7 +734,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
 
       {activeTab === 'exams' && (
         <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
                 <Calendar className="w-5 h-5 text-blue-600" />
@@ -743,13 +744,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                 短答式や論文式の試験日を登録し、メイン目標に指定するとダッシュボード等で逆算指標が表示されます。
               </p>
             </div>
-            <button
-              onClick={() => handleOpenExamModal()}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition"
-            >
-              <Plus className="w-4 h-4" />
-              試験日を追加
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const added = addSampleExams();
+                  if (added > 0) {
+                    showToast(`${added}件のサンプル試験日（〜2028年度）を追加しました`);
+                  } else {
+                    showToast('2028年度までのサンプル試験日はすでに登録済みです');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                サンプル追加（〜2028年度）
+              </button>
+              <button
+                onClick={() => handleOpenExamModal()}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition"
+              >
+                <Plus className="w-4 h-4" />
+                試験日を追加
+              </button>
+            </div>
           </div>
 
           {isExamModalOpen && (
@@ -833,7 +851,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
           )}
 
           <div className="space-y-3">
-            {exams.map(e => (
+            {[...exams].sort((a, b) => a.examDate.localeCompare(b.examDate)).map(e => (
               <div
                 key={e.id}
                 className={`p-4 rounded-xl border transition flex items-center justify-between gap-4 ${

@@ -92,16 +92,44 @@ export const INITIAL_SUBJECTS: Subject[] = [
 
 export const INITIAL_EXAMS: Exam[] = [
   {
+    id: 'exam_tandou_2026_12',
+    name: '令和9年 第Ⅰ回 短答式試験（2027年度）',
+    examDate: '2026-12-13',
+    targetTotalMinutes: 120000,
+    isPrimary: false,
+  },
+  {
     id: 'exam_tandou_2027_05',
-    name: '令和9年 第Ⅱ回 短答式試験',
+    name: '令和9年 第Ⅱ回 短答式試験（2027年度）',
     examDate: '2027-05-23',
     targetTotalMinutes: 120000,
     isPrimary: true,
   },
   {
     id: 'exam_ronbun_2027_08',
-    name: '令和9年 論文式試験',
+    name: '令和9年 論文式試験（2027年度）',
     examDate: '2027-08-20',
+    targetTotalMinutes: 168000,
+    isPrimary: false,
+  },
+  {
+    id: 'exam_tandou_2027_12',
+    name: '令和10年 第Ⅰ回 短答式試験（2028年度）',
+    examDate: '2027-12-12',
+    targetTotalMinutes: 120000,
+    isPrimary: false,
+  },
+  {
+    id: 'exam_tandou_2028_05',
+    name: '令和10年 第Ⅱ回 短答式試験（2028年度）',
+    examDate: '2028-05-28',
+    targetTotalMinutes: 120000,
+    isPrimary: false,
+  },
+  {
+    id: 'exam_ronbun_2028_08',
+    name: '令和10年 論文式試験（2028年度）',
+    examDate: '2028-08-18',
     targetTotalMinutes: 168000,
     isPrimary: false,
   },
@@ -211,6 +239,7 @@ interface AppStoreContextType {
   updateExam: (id: string, updates: Partial<Exam>) => void;
   deleteExam: (id: string) => void;
   setPrimaryExam: (id: string) => void;
+  addSampleExams: () => number;
   setDayOverride: (date: string, override: Partial<DayOverride> | null) => void;
   addEvent: (event: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'>) => CalendarEvent;
   updateEvent: (id: string, updates: Partial<CalendarEvent>) => void;
@@ -544,6 +573,29 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setExams(prev => prev.map(e => ({ ...e, isPrimary: e.id === id })));
   };
 
+  // 未登録のサンプル試験日（〜2028年度）を一括追加
+  const addSampleExams = (): number => {
+    const missing = INITIAL_EXAMS.filter(
+      sample => !exams.some(e => e.id === sample.id || e.examDate === sample.examDate)
+    );
+    if (missing.length === 0) return 0;
+
+    setExams(prev => {
+      const hasPrimary = prev.some(e => e.isPrimary);
+      const toAdd = missing.map(sample => ({
+        ...sample,
+        isPrimary: hasPrimary ? false : sample.isPrimary,
+      }));
+      const merged = [...prev, ...toAdd].sort((a, b) => a.examDate.localeCompare(b.examDate));
+      if (!merged.some(e => e.isPrimary) && merged.length > 0) {
+        merged[0] = { ...merged[0], isPrimary: true };
+      }
+      return merged;
+    });
+
+    return missing.length;
+  };
+
   const setDayOverride = (date: string, override: Partial<DayOverride> | null) => {
     setDayOverrides(prev => {
       const copy = { ...prev };
@@ -767,6 +819,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateExam,
         deleteExam,
         setPrimaryExam,
+        addSampleExams,
         setDayOverride,
         addEvent,
         updateEvent,
