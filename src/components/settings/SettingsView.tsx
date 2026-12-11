@@ -20,8 +20,12 @@ import {
   Cloud,
   CloudCheck,
   LogIn,
-  LogOut
+  LogOut,
+  Link2,
+  Copy,
+  RefreshCw
 } from 'lucide-react';
+import { buildMuseLinkUrl } from '../../services/museSummary';
 
 const COLOR_PRESETS = [
   '#2563EB', '#3B82F6', '#0284C7', '#0D9488', '#10B981', 
@@ -50,6 +54,9 @@ export const SettingsView: React.FC = () => {
     syncStatus,
     loginWithGoogle,
     logoutUser,
+    enableMuseLink,
+    reissueMuseLink,
+    disableMuseLink,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<'goals' | 'subjects' | 'exams' | 'backup'>('goals');
@@ -58,6 +65,34 @@ export const SettingsView: React.FC = () => {
   const showToast = (msg: string) => {
     setSaveToast(msg);
     setTimeout(() => setSaveToast(''), 3000);
+  };
+
+  // Muse連携（読み取り専用API）
+  const [museLinkBusy, setMuseLinkBusy] = useState(false);
+  const museLink = settings.museLink;
+  const museLinkEnabled = Boolean(museLink?.enabled && museLink.shareId);
+  const museLinkUrl = museLinkEnabled ? buildMuseLinkUrl(museLink!.shareId) : '';
+
+  const runMuseLinkAction = async (action: () => Promise<void>, successMsg: string) => {
+    setMuseLinkBusy(true);
+    try {
+      await action();
+      showToast(successMsg);
+    } catch (err) {
+      console.error('Muse連携操作失敗:', err);
+      alert('Muse連携の操作に失敗しました。ログイン状態とFirestoreルールの設定を確認してください。');
+    } finally {
+      setMuseLinkBusy(false);
+    }
+  };
+
+  const handleCopyMuseLinkUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(museLinkUrl);
+      showToast('連携URLをコピーしました');
+    } catch {
+      alert('コピーに失敗しました。URLを選択して手動でコピーしてください。');
+    }
   };
 
   // 1. 科目追加・編集ステート
@@ -890,6 +925,88 @@ export const SettingsView: React.FC = () => {
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Muse連携（読み取り専用API） */}
+          <div className="pt-6 border-t border-slate-200 space-y-3">
+            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <Link2 className="w-5 h-5 text-blue-600" />
+              Muse連携（読み取り専用API）
+            </h3>
+            <p className="text-xs text-slate-500">
+              学習時間の集計（今日の合計・科目別内訳、直近14日、累計、ストリーク）だけを、
+              連携URLを知っている人だけが読み取れる形で公開します。学習ログの詳細や予定は公開されません。
+              発行した連携URLをMuseに渡すと、Museが学習時間を自動で取得できるようになります。
+              連携URLは鍵と同じ扱いなので、他人には渡さないでください。
+            </p>
+
+            {!currentUser ? (
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                <span className="font-bold text-slate-800 text-sm block">未ログインのため利用できません</span>
+                <span className="text-xs text-slate-500 block">
+                  Muse連携にはGoogleログインが必要です。上の「Googleアカウントでログインして自動同期」からログインしてください。
+                </span>
+              </div>
+            ) : museLinkEnabled ? (
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={museLinkUrl}
+                    onFocus={e => e.target.select()}
+                    className="flex-1 text-xs border border-slate-300 rounded-lg px-3 py-2.5 bg-slate-50 text-slate-700"
+                  />
+                  <button
+                    onClick={handleCopyMuseLinkUrl}
+                    className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs shadow-sm transition"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    URLをコピー
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500">
+                  連携中です。学習記録が更新されるたびに集計も自動で更新されます。
+                  再発行すると古いURLは使えなくなります。
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    disabled={museLinkBusy}
+                    onClick={() => {
+                      if (confirm('連携URLを再発行しますか？\n古いURLは使えなくなります。')) {
+                        runMuseLinkAction(reissueMuseLink, '連携URLを再発行しました');
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 font-semibold rounded-xl text-xs border border-slate-300 transition"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    URLを再発行
+                  </button>
+                  <button
+                    disabled={museLinkBusy}
+                    onClick={() => {
+                      if (confirm('Muse連携を停止しますか？\n連携URLからは集計を取得できなくなります。')) {
+                        runMuseLinkAction(disableMuseLink, 'Muse連携を停止しました');
+                      }
+                    }}
+                    className="px-4 py-2 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 font-semibold rounded-xl text-xs border border-rose-200 transition"
+                  >
+                    連携を停止
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="pt-1">
+                <button
+                  disabled={museLinkBusy}
+                  onClick={() => runMuseLinkAction(enableMuseLink, '連携URLを発行しました')}
+                  className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold rounded-xl text-sm shadow-sm transition"
+                >
+                  <Link2 className="w-4 h-4" />
+                  連携URLを発行する
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="pt-6 border-t border-slate-200 space-y-3">

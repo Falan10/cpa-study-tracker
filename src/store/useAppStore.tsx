@@ -14,6 +14,13 @@ import { auth, googleProvider, db } from '../services/firebase';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import type { User } from 'firebase/auth';
 import { doc, setDoc, onSnapshot, getDoc } from 'firebase/firestore';
+import {
+  buildMuseSummary,
+  museSummarySignature,
+  publishMuseSummary,
+  deleteMuseSummary,
+  generateShareId,
+} from '../services/museSummary';
 
 const STORAGE_KEY = 'cpa_study_tracker_data_v1';
 
@@ -213,6 +220,10 @@ interface AppStoreContextType {
   exportBackupData: () => AppDataBackup;
   importBackupData: (data: AppDataBackup, mode: 'overwrite' | 'merge') => { success: boolean; message: string };
   resetAllData: () => void;
+  // Muse連携（読み取り専用API）
+  enableMuseLink: () => Promise<void>;
+  reissueMuseLink: () => Promise<void>;
+  disableMuseLink: () => Promise<void>;
 }
 
 const AppStoreContext = createContext<AppStoreContextType | null>(null);
@@ -221,6 +232,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
   const isRemoteUpdatingRef = useRef<boolean>(false);
+  // Muse連携サマリーの書き込み制御（デバウンス＋内容変化チェック）
+  const museSummaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastMuseSummarySignatureRef = useRef<string>('');
 
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
@@ -399,6 +413,30 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setSyncStatus('error');
         });
     }
+
+    // Muse連携が有効なら、集計サマリーも公開ドキュメントへ反映する
+    // （短時間の連続変更をまとめるためデバウンスし、内容が同じ場合は書き込まない）
+    const museLink = settings.museLink;
+    if (currentUser && museLink?.enabled && museLink.shareId) {
+      if (museSummaryTimerRef.current) {
+        clearTimeout(museSummaryTimerRef.current);
+      }
+      const ownerUid = currentUser.uid;
+      const shareId = museLink.shareId;
+      museSummaryTimerRef.current = setTimeout(() => {
+        const summary = buildMuseSummary({ settings, subjects, dayOverrides, studyLogs });
+        const signature = `${shareId}:${museSummarySignature(summary)}`;
+        if (signature === lastMuseSummarySignatureRef.current) return;
+        publishMuseSummary(ownerUid, shareId, summary)
+          .then(() => {
+            lastMuseSummarySignatureRef.current = signature;
+          })
+          .catch(err => {
+            // サマリー更新の失敗で通常の同期を止めない
+            console.warn('Muse連携サマリー更新失敗:', err);
+          });
+      }, 1500);
+    }
   }, [settings, subjects, exams, dayOverrides, events, studyLogs, currentUser]);
 
   // Google ログイン
@@ -549,7 +587,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       schemaVersion: '1.0.0',
       exportedAt: new Date().toISOString(),
       appName: 'cpa-study-tracker',
-      settings,
+      // Muse連携のshareIdは鍵にあたるため、バックアップファイルには含めない
+      settings: { ...settings, museLink: undefined },
       subjects,
       exams,
       dayOverrides,
@@ -565,7 +604,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
 
       if (mode === 'overwrite') {
-        if (data.settings) setSettings(data.settings);
+        // インポートデータにMuse連携設定がない場合は現在の連携を維持する
+        if (data.settings) {
+          setSettings({ ...data.settings, museLink: data.settings.museLink ?? settings.museLink });
+        }
         if (Array.isArray(data.subjects)) setSubjects(data.subjects);
         if (Array.isArray(data.exams)) setExams(data.exams);
         if (data.dayOverrides) setDayOverrides(data.dayOverrides);
@@ -579,6 +621,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...data.settings,
             goals: { ...prev.goals, ...(data.settings.goals || {}) },
             timer: { ...prev.timer, ...(data.settings.timer || {}) },
+            museLink: data.settings.museLink ?? prev.museLink,
           }));
         }
 
@@ -627,6 +670,13 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const resetAllData = () => {
+    // Muse連携中なら公開サマリーも削除して連携URLを無効化する
+    if (currentUser && settings.museLink?.enabled && settings.museLink.shareId) {
+      deleteMuseSummary(settings.museLink.shareId).catch(err => {
+        console.warn('Muse連携サマリー削除失敗:', err);
+      });
+    }
+    lastMuseSummarySignatureRef.current = '';
     setSettings(INITIAL_SETTINGS);
     setSubjects(INITIAL_SUBJECTS);
     setExams(INITIAL_EXAMS);
@@ -634,6 +684,48 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setEvents([]);
     setStudyLogs([]);
     localStorage.removeItem(STORAGE_KEY);
+  };
+
+  // Muse連携を有効化し、連携URLを発行する
+  const enableMuseLink = async () => {
+    if (!currentUser) {
+      throw new Error('Muse連携にはGoogleログインが必要です。');
+    }
+    const shareId = generateShareId();
+    const summary = buildMuseSummary({ settings, subjects, dayOverrides, studyLogs });
+    // 先に公開ドキュメントを作成してから設定を有効化する（URLがすぐ使えるように）
+    await publishMuseSummary(currentUser.uid, shareId, summary);
+    lastMuseSummarySignatureRef.current = `${shareId}:${museSummarySignature(summary)}`;
+    updateSettings(prev => ({ ...prev, museLink: { enabled: true, shareId } }));
+  };
+
+  // 連携URLを再発行する（旧URLは無効になる）
+  const reissueMuseLink = async () => {
+    if (!currentUser) {
+      throw new Error('Muse連携にはGoogleログインが必要です。');
+    }
+    const oldShareId = settings.museLink?.shareId;
+    const shareId = generateShareId();
+    const summary = buildMuseSummary({ settings, subjects, dayOverrides, studyLogs });
+    await publishMuseSummary(currentUser.uid, shareId, summary);
+    lastMuseSummarySignatureRef.current = `${shareId}:${museSummarySignature(summary)}`;
+    updateSettings(prev => ({ ...prev, museLink: { enabled: true, shareId } }));
+    if (oldShareId && oldShareId !== shareId) {
+      await deleteMuseSummary(oldShareId);
+    }
+  };
+
+  // Muse連携を停止し、公開サマリーを削除する
+  const disableMuseLink = async () => {
+    if (!currentUser) {
+      throw new Error('Muse連携にはGoogleログインが必要です。');
+    }
+    const shareId = settings.museLink?.shareId;
+    if (shareId) {
+      await deleteMuseSummary(shareId);
+    }
+    lastMuseSummarySignatureRef.current = '';
+    updateSettings(prev => ({ ...prev, museLink: { enabled: false, shareId: '' } }));
   };
 
   return (
@@ -667,6 +759,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         exportBackupData,
         importBackupData,
         resetAllData,
+        enableMuseLink,
+        reissueMuseLink,
+        disableMuseLink,
       }}
     >
       {children}
