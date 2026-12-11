@@ -30,9 +30,18 @@ export interface TimerSettings {
   notificationEnabled: boolean; // ブラウザ通知
 }
 
+// Muse連携（読み取り専用API）設定
+// shareIdは連携URLに含まれる推測困難なIDで、鍵の役割を持つため他人に共有しないこと
+export interface MuseLinkSettings {
+  enabled: boolean;
+  shareId: string;
+}
+
 export interface AppSettings {
   goals: GoalSettings;
   timer: TimerSettings;
+  // 旧バージョンのデータには存在しないためオプショナル
+  museLink?: MuseLinkSettings;
 }
 
 export interface Subject {

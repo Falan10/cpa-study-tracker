@@ -1,0 +1,42 @@
+rules_version = '2';
+
+// CPA Study Tracker 用 Firestore セキュリティルール案
+//
+// 注意:
+// - このFirebaseプロジェクトを他のアプリと共有している場合、このファイルの内容で
+//   既存ルールを丸ごと置き換えると、他アプリのコレクションへのアクセスが
+//   拒否されてしまう可能性があります。その場合は既存ルールに
+//   cpa_users / cpa_public_summaries の match ブロックだけを追記してください。
+// - 末尾の catch-all（match /{document=**}）は、このプロジェクトを
+//   CPA Study Tracker 専用で使う場合のみ有効にしてください。
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ユーザーデータ本体: 本人のみ読み書き可能
+    match /cpa_users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Muse連携用 集計サマリー（読み取り専用API）
+    // - get: shareId（推測できないランダムID）を知っている人だけが読める
+    // - list: 禁止（IDの列挙・総当たりを防ぐ）
+    // - create / update / delete: ownerUid が本人の場合のみ
+    match /cpa_public_summaries/{shareId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // 上記以外はすべて拒否（プロジェクトを他アプリと共有している場合は削除すること）
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
