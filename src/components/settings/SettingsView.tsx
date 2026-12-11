@@ -115,6 +115,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
   };
 
   // 1. 科目追加・編集ステート
+  const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
   const [subName, setSubName] = useState('');
   const [subShortName, setSubShortName] = useState('');
@@ -135,6 +136,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
       setSubColor('#2563EB');
       setSubTargetHours(300);
     }
+    setIsSubjectModalOpen(true);
   };
 
   const handleSaveSubject = (e: React.FormEvent) => {
@@ -161,9 +163,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
       showToast('新しい科目を追加しました');
     }
     setEditingSubject(null);
+    setSubName('');
+    setIsSubjectModalOpen(false);
   };
 
   // 2. 試験日追加・編集ステート
+  const [isExamModalOpen, setIsExamModalOpen] = useState(false);
   const [editingExam, setEditingExam] = useState<Exam | null>(null);
   const [examName, setExamName] = useState('');
   const [examDate, setExamDate] = useState('');
@@ -184,6 +189,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
       setExamTargetHours(2000);
       setExamIsPrimary(exams.length === 0);
     }
+    setIsExamModalOpen(true);
   };
 
   const handleSaveExam = (e: React.FormEvent) => {
@@ -208,6 +214,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
       showToast('試験日を追加しました');
     }
     setEditingExam(null);
+    setExamName('');
+    setIsExamModalOpen(false);
   };
 
   // 3. エクスポート処理
@@ -580,7 +588,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
             </button>
           </div>
 
-          {(editingSubject !== null || subName !== '') && (
+          {isSubjectModalOpen && (
             <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
               <form onSubmit={handleSaveSubject} className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
                 <h4 className="text-base font-bold text-slate-800">
@@ -650,6 +658,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                   <button
                     type="button"
                     onClick={() => {
+                      setIsSubjectModalOpen(false);
                       setEditingSubject(null);
                       setSubName('');
                     }}
@@ -743,7 +752,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
             </button>
           </div>
 
-          {(editingExam !== null || examName !== '') && (
+          {isExamModalOpen && (
             <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
               <form onSubmit={handleSaveExam} className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4">
                 <h4 className="text-base font-bold text-slate-800">
@@ -804,6 +813,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab = 'goals'
                   <button
                     type="button"
                     onClick={() => {
+                      setIsExamModalOpen(false);
                       setEditingExam(null);
                       setExamName('');
                     }}

@@ -534,7 +534,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setExams(prev => {
       const filtered = prev.filter(e => e.id !== id);
       if (filtered.length > 0 && !filtered.some(e => e.isPrimary)) {
-        filtered[0].isPrimary = true;
+        return [{ ...filtered[0], isPrimary: true }, ...filtered.slice(1)];
       }
       return filtered;
     });
